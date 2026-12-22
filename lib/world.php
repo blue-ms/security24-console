@@ -1911,6 +1911,17 @@ function advance_world(PDO $pdo, bool $force = false): void
             if (!$c) {
                 continue;
             }
+            // 事前連絡の時間帯内の発報は出動させず、誤報として処理する（正本の
+            // 判断をNPC管制員にも適用。ブルーの指示 2026-12-23）
+            if ((int)($c['notice_covers'] ?? 0) === 1) {
+                $notice = !empty($c['prior_notice_json']) ? json_decode($c['prior_notice_json'], true) : null;
+                $summary = '事前連絡（' . ($notice['title'] ?? '工事・点検') . '／' . ($notice['window'] ?? '') . '）の時間帯内の発報のため、出動なしで誤報として処理。';
+                $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ? WHERE id = ?")
+                    ->execute([$summary, $now, $c['id']]);
+                add_signal($pdo, $c, $c['owner_name'], '異常有無：誤報');
+                add_signal($pdo, $c, $c['owner_name'], '処理完了');
+                continue;
+            }
             $unit = find_free_npc_unit($pdo, $c);
             if ($unit) {
                 dispatch_unit($pdo, $c, $unit, $c['owner_name']);
