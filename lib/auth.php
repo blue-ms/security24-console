@@ -45,6 +45,13 @@ function require_role(string $role): array
 
 function login_controller(string $operatorId, string $password, bool $remember = false): array
 {
+    // NPC管制員（OTHER_OPS）のIDは人間が使えない（表示ラベルまで完全一致して
+    // 見分けがつかなくなるため。ブルーの指示でログイン・登録の両方を弾く）
+    foreach (OTHER_OPS as $op) {
+        if ($op['id'] === $operatorId) {
+            throw new RuntimeException('そのIDは使用できません。');
+        }
+    }
     $pdo = db();
     $stmt = $pdo->prepare("SELECT * FROM users WHERE role = 'controller' AND operator_id = ?");
     $stmt->execute([$operatorId]);
