@@ -277,6 +277,9 @@ var spokenEcKeys = {}; // case_id:call_result_at -> 読み上げ済み
 function detectSpeechEvents() {
     if (!S || !speechOn) return;
     (S.cases || []).forEach(function (c) {
+        /* 読み上げるのは自卓の案件の電話だけ（他卓宛の電話音声は流さない。
+           NPC管制員が電話するようになってから混線したための対処） */
+        if (c.owner_kind !== 'human' || !S.me || c.owner_name !== S.me.label) return;
         if (c.call_state === 'talking' && c.call_line) {
             var key = c.id + ':' + (c.call_result_at || '');
             if (!spokenEcKeys[key]) {

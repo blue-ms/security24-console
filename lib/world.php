@@ -1986,6 +1986,13 @@ function advance_world(PDO $pdo, bool $force = false): void
             if (!$c) {
                 continue;
             }
+            // 受信確認から処理まで少し間を空ける（ブルーの指示 2026-12-23）。
+            // 案件ごとに5〜20秒（速度で割った実効秒数）。出動指令・事前連絡の
+            // 誤報処理のどちらにも効かせる
+            $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
+            if ($now < (int)($c['claimed_at'] ?? 0) + $dispatchDelay) {
+                continue;
+            }
             // 事前連絡の時間帯内の発報は出動させず、誤報として処理する（正本の
             // 判断をNPC管制員にも適用。ブルーの指示 2026-12-23）
             if ((int)($c['notice_covers'] ?? 0) === 1) {
@@ -1995,13 +2002,6 @@ function advance_world(PDO $pdo, bool $force = false): void
                     ->execute([$summary, $now, $c['id']]);
                 add_signal($pdo, $c, $c['owner_name'], '異常有無：誤報');
                 add_signal($pdo, $c, $c['owner_name'], '処理完了');
-                continue;
-            }
-            // 受信確認から指令まで少し間を空ける（ブルーの指示 2026-12-23）。
-            // 案件ごとに5〜20秒（速度で割った実効秒数）。緊急連絡先への電話の
-            // 結果が指令前に出ることもある
-            $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
-            if ($now < (int)($c['claimed_at'] ?? 0) + $dispatchDelay) {
                 continue;
             }
             $unit = find_free_npc_unit($pdo, $c);
