@@ -1997,6 +1997,13 @@ function advance_world(PDO $pdo, bool $force = false): void
                 add_signal($pdo, $c, $c['owner_name'], '処理完了');
                 continue;
             }
+            // 受信確認から指令まで少し間を空ける（ブルーの指示 2026-12-23）。
+            // 案件ごとに5〜20秒（速度で割った実効秒数）。緊急連絡先への電話の
+            // 結果が指令前に出ることもある
+            $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
+            if ($now < (int)($c['claimed_at'] ?? 0) + $dispatchDelay) {
+                continue;
+            }
             $unit = find_free_npc_unit($pdo, $c);
             if ($unit) {
                 dispatch_unit($pdo, $c, $unit, $c['owner_name']);
