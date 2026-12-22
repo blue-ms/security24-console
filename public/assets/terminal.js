@@ -104,11 +104,26 @@ function noteCommError() {
     $('sb-led').className = 'led alarm';
     $('sb-state').textContent = '通信エラー';
 }
+var lastRev = -1, lastRevShift = -1, pollCount = 0;
 function refresh() {
-    api({ action: 'state' }).then(function (r) {
+    pollCount++;
+    var params = { action: 'state' };
+    /* 差分ポーリング: 前回の版数を送り、一致すればサーバーは軽量応答を返す。
+       安全網として20回に1回は版数を送らず全件を取り直す（版数の上げ漏れ対策） */
+    if (lastRev >= 0 && pollCount % 20 !== 0) { params.rev = lastRev; params.rev_shift = lastRevShift; }
+    api(params).then(function (r) {
         if (!r.ok) { noteCommError(); return; }
-        S = r;
         serverOffset = r.server_now - Math.floor(Date.now() / 1000);
+        if (r.unchanged) {
+            if (!S) return;
+            /* 変化なし: 自隊と全隊の動態だけ差し替える（移動の進み具合は
+               手元の案件データと時刻から描き直される） */
+            S.unit = r.unit; S.all_units = r.all_units; S.station_units = r.station_units;
+            S.server_now = r.server_now; S.shift = r.shift; S.station_name = r.station_name;
+        } else {
+            S = r;
+            if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
+        }
         updateSound();
         render();
         ensureOwnRoute();

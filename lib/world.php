@@ -144,6 +144,26 @@ function add_signal(PDO $pdo, array $case, string $actor, string $text): void
 {
     $stmt = $pdo->prepare('INSERT INTO signals (shift_id, case_id, at, actor, text) VALUES (?, ?, ?, ?, ?)');
     $stmt->execute([$case['shift_id'], $case['id'], time(), $actor, $text]);
+    bump_state_rev($pdo);
+}
+
+/* ---------- 差分ポーリング用の世界リビジョン ----------
+   案件・信号など state 応答に載る内容が変わるたびに +1 する単調カウンタ。
+   クライアントは前回の rev を送り、一致すればサーバーは重い一覧読みを
+   せず軽量応答（隊員の位置だけ）で済ませる。加算は単一SQLで原子的行う */
+function state_rev(PDO $pdo): int
+{
+    return (int)(meta_get($pdo, 'state_rev', '0') ?? '0');
+}
+
+function bump_state_rev(PDO $pdo): void
+{
+    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        meta_set($pdo, 'state_rev', (string)(state_rev($pdo) + 1));
+        return;
+    }
+    $pdo->prepare("INSERT INTO world_meta (k, v) VALUES ('state_rev', '1') "
+        . 'ON DUPLICATE KEY UPDATE v = CAST(v AS UNSIGNED) + 1')->execute();
 }
 
 function get_case(PDO $pdo, int $caseId): ?array
@@ -1677,6 +1697,7 @@ function npc_plan_search(PDO $pdo, array $case, array $unit): void
                          'call' => $call, 'zone_results' => $zoneResults, 'order' => $order]];
     $pdo->prepare('UPDATE cases SET report_json = ? WHERE id = ?')
         ->execute([json_encode($draft, JSON_UNESCAPED_UNICODE), $case['id']]);
+    bump_state_rev($pdo);
 }
 
 /* NPC隊員の検索の経過: 検索開始（search_at）から点検終了（search_end）までの
@@ -1711,6 +1732,7 @@ function npc_progress_search(PDO $pdo, array $case, array $unit, int $now): void
         $rep['zones'] = $zones;
         $pdo->prepare('UPDATE cases SET report_json = ? WHERE id = ?')
             ->execute([json_encode($rep, JSON_UNESCAPED_UNICODE), $case['id']]);
+        bump_state_rev($pdo);
     }
 }
 

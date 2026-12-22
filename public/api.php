@@ -43,6 +43,11 @@ $action = $_POST['action'] ?? '';
 $now = time();
 
 try {
+    // 差分ポーリング: 読み取り専用以外のアクションは世界の版数を上げる
+    // （実行前に上げる。失敗しても次回ポーリングが全件になるだけで実害なし）
+    if (!in_array($action, ['state', 'case_detail', 'property_detail', 'properties', 'summary'], true)) {
+        bump_state_rev($pdo);
+    }
     if ($action === 'route_report') {
         route_report_action($pdo, $user, $now); // 道路ルートの取得結果の報告（管制員・隊員共通）
     }
@@ -130,7 +135,18 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
     switch ($action) {
         case 'state': {
             $shift = active_shift($pdo);
-            $out = ['ok' => true, 'server_now' => $now, 'version' => APP_VERSION, 'me' => ['label' => $label], 'shift' => null,
+            // 差分ポーリング: 版数が一致していれば重い一覧は読まず、隊員の位置だけ返す
+            $rev = state_rev($pdo);
+            $clientRev = isset($_POST['rev']) ? (int)$_POST['rev'] : -1;
+            $clientShift = isset($_POST['rev_shift']) ? (int)$_POST['rev_shift'] : -1;
+            if ($shift && $clientShift === (int)$shift['id'] && $clientRev >= 0 && $clientRev === $rev) {
+                json_out(['ok' => true, 'unchanged' => true, 'rev' => $rev, 'server_now' => $now, 'version' => APP_VERSION,
+                          'me' => ['label' => $label],
+                          'shift' => ['id' => (int)$shift['id'], 'started_at' => (int)$shift['started_at'], 'mode' => $shift['mode'] ?? 'normal'],
+                          'world' => ['speed' => world_speed($pdo), 'paused' => world_paused($pdo)],
+                          'units' => fetch_units($pdo, (int)$shift['id'], $now)]);
+            }
+            $out = ['ok' => true, 'server_now' => $now, 'version' => APP_VERSION, 'rev' => $rev, 'me' => ['label' => $label], 'shift' => null,
                     'world' => ['speed' => world_speed($pdo), 'paused' => world_paused($pdo)]];
             if ($shift) {
                 $out['shift'] = ['id' => (int)$shift['id'], 'started_at' => (int)$shift['started_at'], 'mode' => $shift['mode'] ?? 'normal'];
@@ -472,7 +488,30 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
     $unit = $shift ? ensure_officer_unit($pdo, $user) : null;
 
     if ($action === 'state') {
-        $out = ['ok' => true, 'server_now' => $now, 'version' => APP_VERSION,
+        // 差分ポーリング: 版数が一致していれば案件一覧は読まず、自隊と全隊の動態だけ返す
+        $rev = state_rev($pdo);
+        $clientRev = isset($_POST['rev']) ? (int)$_POST['rev'] : -1;
+        $clientShift = isset($_POST['rev_shift']) ? (int)$_POST['rev_shift'] : -1;
+        if ($shift && $unit && $clientShift === (int)$shift['id'] && $clientRev >= 0 && $clientRev === $rev) {
+            $units = fetch_units($pdo, (int)$shift['id'], $now);
+            $light = ['ok' => true, 'unchanged' => true, 'rev' => $rev, 'server_now' => $now, 'version' => APP_VERSION,
+                      'me' => ['name' => $user['name']],
+                      'shift' => ['id' => (int)$shift['id'], 'started_at' => (int)$shift['started_at']],
+                      'unit' => null, 'station_units' => [], 'all_units' => $units, 'station_name' => ''];
+            foreach ($units as $u) {
+                if ($u['id'] === (int)$unit['id']) {
+                    $light['unit'] = $u;
+                }
+                if ($u['station_id'] === (int)$unit['station_id']) {
+                    $light['station_units'][] = $u;
+                }
+            }
+            $stmt = $pdo->prepare('SELECT name FROM stations WHERE id = ?');
+            $stmt->execute([$unit['station_id']]);
+            $light['station_name'] = $stmt->fetchColumn() ?: '';
+            json_out($light);
+        }
+        $out = ['ok' => true, 'server_now' => $now, 'version' => APP_VERSION, 'rev' => $rev,
                 'me' => ['name' => $user['name']], 'shift' => null, 'unit' => null, 'my_case' => null,
                 'area_cases' => [], 'station_units' => [], 'area_properties' => []];
         if ($shift && $unit) {
