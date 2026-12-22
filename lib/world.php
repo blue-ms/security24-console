@@ -1472,13 +1472,18 @@ function fire_ec_callbacks(PDO $pdo, array $shift): void
         } else {
             $text = 'もしもし、' . explode('（', (string)$e['ec_name'])[0] . 'です。' . pick(CALLBACK_LINES_HOME);
         }
+        $cbCase = !empty($e['case_id']) ? get_case($pdo, (int)$e['case_id']) : null;
+        if ($cbCase && ($cbCase['owner_kind'] ?? '') === 'npc') {
+            // NPC管制員の案件の折り返しは、その卓の中で完結させる: 入電パネルには
+            // 出さず、NPCが応答したものとして内容まで信号履歴に残す
+            add_signal($pdo, $cbCase, '', '折り返し入電 ― ' . $e['ec_name'] . ' → ' . $e['prop_name'] . '：着信');
+            add_signal($pdo, $cbCase, (string)$cbCase['owner_name'], '入電応答 ― ' . $e['ec_name'] . ' → ' . $e['prop_name'] . '：音声で確認。内容：「' . $text . '」');
+            continue;
+        }
         $pdo->prepare('INSERT INTO console_calls (shift_id, case_id, kind, from_label, prop_name, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
             ->execute([$shift['id'], !empty($e['case_id']) ? (int)$e['case_id'] : null, 'callback', (string)$e['ec_name'], (string)$e['prop_name'], $text, $now]);
-        if (!empty($e['case_id'])) {
-            $c = get_case($pdo, (int)$e['case_id']);
-            if ($c) {
-                add_signal($pdo, $c, '', '折り返し入電 ― ' . $e['ec_name'] . ' → ' . $e['prop_name'] . '：着信');
-            }
+        if ($cbCase) {
+            add_signal($pdo, $cbCase, '', '折り返し入電 ― ' . $e['ec_name'] . ' → ' . $e['prop_name'] . '：着信');
         }
     }
 }
@@ -1492,7 +1497,11 @@ function fire_ec_callbacks(PDO $pdo, array $shift): void
    人間端末の隊員は本人が別端末で操作しているため、入電は作らない。 */
 function push_officer_call(PDO $pdo, array $case, array $unit, string $when): void
 {
-    if (($case['owner_kind'] ?? '') !== 'human') {
+    $isHuman = ($case['owner_kind'] ?? '') === 'human';
+    $isNpc = ($case['owner_kind'] ?? '') === 'npc';
+    // NPC管制員の案件では、報告送信後の入電だけをその卓の中で完結させる
+    // （入電パネルには出さず、信号履歴に電話として残す。ブルーの指示 2026-12-23）
+    if (!$isHuman && !($isNpc && $when === 'report')) {
         return;
     }
     $unitName = (string)$unit['label'];
@@ -1514,6 +1523,10 @@ function push_officer_call(PDO $pdo, array $case, array $unit, string $when): vo
         }
     }
     $text = strtr($text, ['{unit}' => $unitName, '{prop}' => $propName]);
+    if ($isNpc) {
+        add_signal($pdo, $case, (string)$case['owner_name'], '隊員から入電（電話） ' . $unitName . ' → ' . $case['prop_code'] . ' ' . $case['prop_name'] . '：「' . $text . '」');
+        return;
+    }
     $pdo->prepare('INSERT INTO console_calls (shift_id, case_id, kind, from_label, prop_name, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         ->execute([$case['shift_id'], $case['id'], 'unit', $unitName, $propName, $text, time()]);
     add_signal($pdo, $case, '', '隊員から入電 ― ' . $unitName . ' → ' . $propName . '：着信');
@@ -1877,6 +1890,39 @@ function advance_world(PDO $pdo, bool $force = false): void
         // 2.5) 不通後の折り返し入電（予定が来た分だけ発火）
         fire_ec_callbacks($pdo, $shift);
 
+        // 2.6) NPC管制員: 緊急連絡先への電話で誤操作が判明した案件の後処理。
+        //      隊員が現着前なら出動を取りやめて誤報として処理完了する。
+        //      現着後（arrived 以降）はそのまま完走させる
+        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.owner_kind = 'npc' AND c.misop_revealed = 1 AND c.record_result IS NULL AND c.state IN ('claimed', 'dispatched')");
+        $stmt->execute([$shift['id']]);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+            $c = get_case($pdo, (int)$cid);
+            if (!$c) {
+                continue;
+            }
+            $actor = (string)$c['owner_name'];
+            if (!empty($c['unit_id'])) {
+                $uid = (int)$c['unit_id'];
+                // 帰投中の隊への転戦予約だった場合は、予約を取り消すだけにする
+                // （隊員は前の案件から帰投中であり、その帰投はそのまま続く）
+                if ((int)(meta_get($pdo, 'chain_' . $uid, '0') ?? '0') === (int)$c['id']) {
+                    $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute(['chain_' . $uid]);
+                } else {
+                    $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
+                    $uStmt->execute([$uid]);
+                    $u = $uStmt->fetch();
+                    if ($u && in_array($u['status'], ['keyout', 'enroute'], true) && (int)($u['current_case_id'] ?? 0) === (int)$c['id']) {
+                        send_unit_returning($pdo, $c, $actor, '退却 ― ' . $actor);
+                    }
+                }
+            }
+            $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ?, unit_id = NULL WHERE id = ?")
+                ->execute(['緊急連絡先への電話で誤操作が判明したため、出動を取りやめて誤報として処理。', $now, $c['id']]);
+            $c = get_case($pdo, (int)$cid);
+            add_signal($pdo, $c, $actor, '異常有無：誤報');
+            add_signal($pdo, $c, $actor, '処理完了');
+        }
+
         // 3) 二重警報の追加発報
         $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.is_double = 0 AND c.double_at IS NOT NULL AND c.double_at <= ? AND c.state != 'closed'");
         $stmt->execute([$shift['id'], $now]);
@@ -1915,6 +1961,13 @@ function advance_world(PDO $pdo, bool $force = false): void
                             ->execute([$label, $now, $cid]);
                         $c = get_case($pdo, (int)$cid);
                         add_signal($pdo, $c, $label, '受信確認 ― 管制員 ' . $op['name']);
+                        // NPC管制員も緊急連絡先へ電話する（ブルーの指示 2026-12-23）。
+                        // 事前連絡の時間帯内の案件は電話せず誤報処理する（手順5）。
+                        // 指令は電話の結果を待たず並行して進める（正本の原則どおり）。
+                        // 電話の進行・折り返しはこの卓の中で完結させる
+                        if ((int)($c['notice_covers'] ?? 0) !== 1 && empty($c['call_state'])) {
+                            start_ec_call($pdo, $c, $label);
+                        }
                         $counts[$label] = ($counts[$label] ?? 0) + 1;
                         $rr++;
                         break;
