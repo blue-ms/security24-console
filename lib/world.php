@@ -1965,7 +1965,7 @@ function advance_world(PDO $pdo, bool $force = false): void
                         // 事前連絡の時間帯内の案件は電話せず誤報処理する（手順5）。
                         // 指令は電話の結果を待たず並行して進める（正本の原則どおり）。
                         // 電話の進行・折り返しはこの卓の中で完結させる
-                        if ((int)($c['notice_covers'] ?? 0) !== 1 && empty($c['call_state'])) {
+                        if ((int)($c['notice_covers'] ?? 0) !== 1 && ($c['call_state'] ?? 'none') === 'none') {
                             start_ec_call($pdo, $c, $label);
                         }
                         $counts[$label] = ($counts[$label] ?? 0) + 1;
