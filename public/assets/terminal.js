@@ -64,6 +64,57 @@ function fmtDist(km) { return km < 1 ? Math.round(km * 1000) + 'm' : (Math.round
 var STATE_LABEL = { standby: '待機中', keyout: '鍵出納中', enroute: '出動中', onscene: '現着', searching: '検索中', reported: '報告済み', returning: '帰投中', accident: '活動不可', offduty: '退勤' };
 var CASE_STATE_LABEL = { 'new': '未受付', claimed: '受信確認済み', dispatched: '出動指令済み', arrived: '現着', searching: '検索中', reported: '報告済み', closed: '処理完了' };
 
+/* ================= 報告送信後の電話（やりとり風の読み上げ） =================
+   報告を送信すると、管制と隊員の電話のやりとりを2つの声で読み上げる（ブルーの
+   指示 2026-12-23）。演出のみで、サーバー側の状態は変えない。通知音 OFF の
+   ときは流さない。読み上げが終わったら切る（残りの読み上げは打ち切る） */
+var jaVoicesT = [];
+function pickJaVoicesT() {
+    if (!('speechSynthesis' in window)) return;
+    var vs = [];
+    try { vs = window.speechSynthesis.getVoices() || []; } catch (e) { vs = []; }
+    jaVoicesT = [];
+    for (var i = 0; i < vs.length; i++) {
+        if (vs[i].lang && vs[i].lang.toLowerCase().indexOf('ja') === 0) jaVoicesT.push(vs[i]);
+    }
+}
+if ('speechSynthesis' in window) {
+    pickJaVoicesT();
+    try { window.speechSynthesis.onvoiceschanged = pickJaVoicesT; } catch (e) {}
+}
+function voiceGenderT(v) {
+    var n = ((v && v.name) || '').toLowerCase();
+    if (!n) return null;
+    var female = ['female', 'woman', '女性', 'おんな', 'josei', 'haruka', 'ayumi', 'kyoko', 'akari'];
+    for (var i = 0; i < female.length; i++) if (n.indexOf(female[i]) !== -1) return 'female';
+    var male = ['male', 'man', '男性', 'おとこ', 'dansei', 'ichiro', 'otoya', 'takumi', 'keita'];
+    for (var j = 0; j < male.length; j++) if (n.indexOf(male[j]) !== -1) return 'male';
+    return null;
+}
+function speakLineT(text, voice, pitch) {
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP';
+    if (voice) u.voice = voice;
+    u.pitch = pitch; u.rate = 1.0;
+    window.speechSynthesis.speak(u);
+    return u;
+}
+function playReportCall(unitLabel) {
+    if (!SND || !('speechSynthesis' in window)) return;
+    try {
+        if (!jaVoicesT.length) pickJaVoicesT();
+        var malePool = jaVoicesT.filter(function (v) { return voiceGenderT(v) === 'male'; });
+        var officerVoice = malePool.length ? malePool[Math.floor(Math.random() * malePool.length)] : (jaVoicesT[0] || null);
+        var ctrlPool = jaVoicesT.filter(function (v) { return v !== officerVoice; });
+        var ctrlVoice = ctrlPool.length ? ctrlPool[Math.floor(Math.random() * ctrlPool.length)] : officerVoice;
+        window.speechSynthesis.cancel();
+        speakLineT('はい、管制です。', ctrlVoice, 1.0);
+        speakLineT((unitLabel ? unitLabel + 'です。' : '') + '報告を送信しましたので、確認をお願いします。', officerVoice, 0.8);
+        var last = speakLineT('承知しました。', ctrlVoice, 1.0);
+        if (last) last.onend = function () { try { window.speechSynthesis.cancel(); } catch (e) {} };
+    } catch (e) { /* 音声合成が使えない環境では何もしない */ }
+}
+
 /* ================= 受信音（レガシー版と同じパターン） =================
    880Hz→1174Hz→880Hz の短いビープを 1.4 秒間隔で繰り返す。
    事案メッセージを表示する（view_case）と止む。音響停止ボタンでも止む。
@@ -556,12 +607,16 @@ function bindCaseButtons(c) {
         if (!sel.result) { alert('現場報告の異常有無を選んでください'); return; }
         if (sel.result === '異常あり' && (!sel.detail || !sel.cause)) { alert('異常の内容と原因を選んでください'); return; }
         if (sel.result === '誤報' && !sel.cause) { alert('誤報の原因を選んでください'); return; }
-        act({
+        api({
             action: 'submit_report', summary: (summaryMemo[c.id] || '').trim(),
             sel_result: sel.result,
             sel_detail: sel.result === '異常あり' ? (sel.detail || '') : '',
             sel_cause: (sel.result === '異常あり' || sel.result === '誤報') ? (sel.cause || '') : ''
-        });
+        }).then(function (r) {
+            if (!r.ok) { alert(r.error || 'エラー'); return; }
+            playReportCall(S.unit ? S.unit.label : '');
+            refresh();
+        }).catch(function () { alert('通信エラーが発生しました（サーバー側の logs/ に記録されます）'); });
     });
     var saveSummary = function () { var t = $('rep-summary'); if (t) summaryMemo[c.id] = t.value; };
     var rr = $('rep-result');
