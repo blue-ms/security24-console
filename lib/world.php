@@ -2004,8 +2004,16 @@ function advance_world(PDO $pdo, bool $force = false): void
                 add_signal($pdo, $c, $c['owner_name'], '処理完了');
                 continue;
             }
-            $unit = find_free_npc_unit($pdo, $c);
+            $dist = null;
+            $unit = find_free_npc_unit($pdo, $c, $dist);
             if ($unit) {
+                // 30km超の隊しかいない場合は指令を保留する（ブルーの指示
+                // 2026-12-23、昨夜の宮古→盛岡85km指令を受けて）。受信確認から
+                // 10分（速度で割った実効秒数）待っても近くの隊が空かなければ、
+                // 遠くても最寄りの隊を出す。人間の手動指令には適用しない
+                if ($dist !== null && $dist > 30.0 && $now < (int)($c['claimed_at'] ?? 0) + scaled_sec(600, $spd)) {
+                    continue;
+                }
                 dispatch_unit($pdo, $c, $unit, $c['owner_name']);
             }
         }
@@ -2176,7 +2184,7 @@ function advance_world(PDO $pdo, bool $force = false): void
     }
 }
 
-function find_free_npc_unit(PDO $pdo, array $case): ?array
+function find_free_npc_unit(PDO $pdo, array $case, ?float &$trueDist = null): ?array
 {
     // 待機中だけでなく帰投中の隊も候補にする（帰投中でも別現場へ呼べる。ブルーの確認）
     $stmt = $pdo->prepare("SELECT u.*, s.lat AS s_lat, s.lng AS s_lng FROM units u JOIN stations s ON s.id = u.station_id "
@@ -2184,6 +2192,7 @@ function find_free_npc_unit(PDO $pdo, array $case): ?array
     $stmt->execute([$case['shift_id']]);
     $best = null;
     $bestD = PHP_FLOAT_MAX;
+    $bestTrueD = null;
     foreach ($stmt->fetchAll() as $u) {
         // 鍵のある物件への転戦で帰所中の隊は、別の案件には回さない
         if (meta_get($pdo, 'chain_' . (int)$u['id'], '')) {
@@ -2193,8 +2202,10 @@ function find_free_npc_unit(PDO $pdo, array $case): ?array
             // 帰投中の隊は現在地からの距離で比べる
             [$ulat, $ulng] = unit_pos($u, time());
             $d = haversine_km($ulat, $ulng, (float)$case['prop_lat'], (float)$case['prop_lng']);
+            $rawD = $d;
         } else {
-            $d = haversine_km((float)$u['s_lat'], (float)$u['s_lng'], (float)$case['prop_lat'], (float)$case['prop_lng']);
+            $rawD = haversine_km((float)$u['s_lat'], (float)$u['s_lng'], (float)$case['prop_lat'], (float)$case['prop_lng']);
+            $d = $rawD;
             if ((int)$u['station_id'] === (int)($case['prop_station_id'] ?? -1)) {
                 $d -= 10000; // 物件の待機所の隊員を強く優先
             }
@@ -2202,8 +2213,10 @@ function find_free_npc_unit(PDO $pdo, array $case): ?array
         if ($d < $bestD) {
             $bestD = $d;
             $best = $u;
+            $bestTrueD = $rawD;
         }
     }
+    $trueDist = $bestTrueD;
     return $best;
 }
 
