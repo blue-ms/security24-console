@@ -2479,7 +2479,6 @@ function ensure_lock_list(PDO $pdo, array $shift, int $now): void
     if ((string)(meta_get($pdo, 'lock_list_date', '') ?? '') === $today) {
         return;
     }
-    meta_set($pdo, 'lock_list_date', $today);
     $sid = (int)$shift['id'];
     $stmt = $pdo->prepare('SELECT * FROM properties WHERE shift_id = ? AND lock_contract = 1');
     $stmt->execute([$sid]);
@@ -2499,7 +2498,7 @@ function ensure_lock_list(PDO $pdo, array $shift, int $now): void
     // 入館・退館まわり: 解錠は朝、施錠はその物件の終了時刻（arm_close の時刻）
     $entrances = ['玄関', '通用口', '裏口', '正面入口'];
     foreach (array_slice($all, 0, 14) as $p) {
-        $unlock = $day0 + random_int(7 * 3600, 9 * 3600 + 1800); // 7:00–9:30（リスト生成の7時より前にしない）
+        $unlock = $day0 + random_int(7 * 3600, 9 * 3600 + 1800); // 7:00–9:30（生成は6時、解錠は7時以降）
         $closeMin = !empty($p['arm_close']) ? (int)date('H', (int)$p['arm_close']) * 60 + (int)date('i', (int)$p['arm_close']) : 19 * 60;
         $add($p, $entrances[array_rand($entrances)], $unlock, $day0 + $closeMin * 60);
     }
@@ -2509,6 +2508,9 @@ function ensure_lock_list(PDO $pdo, array $shift, int $now): void
         $unlock = $day0 + random_int(9 * 3600, 15 * 3600);
         $add($p, $rooms[array_rand($rooms)], $unlock, min($unlock + random_int(3600, 14400), $day0 + 19 * 3600 + 1800));
     }
+    // 生成が最後まで通ってから、その日を生成済みにする（途中で失敗したら
+    // 次のtickでやり直す。先に印を付けると欠けたリストが残る）
+    meta_set($pdo, 'lock_list_date', $today);
 }
 
 /* NPC管制員の送付: 解錠時刻の30分前あたりから順に送る（人間が先に送ることもできる） */
