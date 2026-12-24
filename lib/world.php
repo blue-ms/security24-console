@@ -1459,6 +1459,36 @@ function reveal_ec_call(PDO $pdo, array $case): void
     }
 }
 
+/* 物件を今すぐ警戒状態にする（次回サイクルの予約も日次サイクルと同じ式で
+   組み直す）。警戒開始の定期処理とは別に、現地で人がセットした場合に使う */
+function arm_property_now(PDO $pdo, array $prop, int $now): void
+{
+    $closeBase = !empty($prop['arm_close']) ? (int)$prop['arm_close'] : $now;
+    $nextClose = $closeBase + 86400;
+    $newLag = random_int(1, 100) <= 25 ? random_int(10, 120) : 0;
+    $next = $nextClose + (random_int(1, 100) <= 5 ? 86400 : 0) + $newLag * 60;
+    $pdo->prepare("UPDATE properties SET sr = 'armed', night_disarm = 0, arm_next = ?, arm_lag = ?, arm_close = ? WHERE id = ?")
+        ->execute([$next, $newLag, $nextClose, (int)$prop['id']]);
+}
+
+/* 未セット案件へ出動した案件が処理完了する時、出動隊員が現地で警戒を
+   セットして帰るものとする（ブルーの指摘 2026-12-24）。物件がまだ
+   未警戒（sr='off'）の場合だけセットする */
+function officer_arm_on_close(PDO $pdo, array $case): void
+{
+    if (($case['type'] ?? '') !== 'set' || empty($case['report_json'])) {
+        return;
+    }
+    $stmt = $pdo->prepare('SELECT * FROM properties WHERE id = ?');
+    $stmt->execute([(int)$case['property_id']]);
+    $prop = $stmt->fetch();
+    if (!$prop || ($prop['sr'] ?? '') !== 'off') {
+        return;
+    }
+    arm_property_now($pdo, $prop, time());
+    add_signal($pdo, $case, (string)($case['unit_label'] ?? ''), '現地で警戒をセット ― ' . (string)$case['prop_name']);
+}
+
 /* 不通後の折り返し予定（world_meta に JSON で保持。必ず来るものではなく35%だけ） */
 function schedule_ec_callback(PDO $pdo, array $case): void
 {
@@ -2205,6 +2235,7 @@ function advance_world(PDO $pdo, bool $force = false): void
             }
             $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $cid]);
             add_signal($pdo, $c, $c['owner_name'], '処理完了');
+            officer_arm_on_close($pdo, $c);
         }
 
         // 7.5) 人間管制員の案件: 現場報告が承認されたら、NPC隊員は帰投を始める

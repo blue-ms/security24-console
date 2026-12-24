@@ -475,6 +475,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             }
             $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $case['id']]);
             add_signal($pdo, $case, $label, '処理完了');
+            officer_arm_on_close($pdo, $case);
             json_out(['ok' => true]);
         }
     }
