@@ -264,7 +264,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
     PRIMARY KEY (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-INSERT INTO schema_version (version, applied_at) VALUES (14, UNIX_TIMESTAMP())
+INSERT INTO schema_version (version, applied_at) VALUES (15, UNIX_TIMESTAMP())
     ON DUPLICATE KEY UPDATE version = version;
 
 -- 世界のメタ情報（遅延tickの最終実行時刻など、キー・バリュー）

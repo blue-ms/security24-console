@@ -1191,7 +1191,7 @@ function perform_key_checkout(PDO $pdo, array $case, array $unit): void
    NPC隊員は tick が到着時刻で自動完了し、人間隊員は端末の「帰所完了」ボタンで完了する */
 function complete_unit_return(PDO $pdo, array $u): void
 {
-    $pdo->prepare("UPDATE units SET status = 'standby', case_id = NULL, route_json = NULL, route_kind = NULL, busy_until = NULL WHERE id = ?")
+    $pdo->prepare("UPDATE units SET status = 'standby', case_id = NULL, duty_id = NULL, duty_phase = NULL, route_json = NULL, route_kind = NULL, busy_until = NULL WHERE id = ?")
         ->execute([$u['id']]);
     $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute(['kco_' . (int)$u['id']]);
     finish_return_records($pdo, $u);
@@ -2522,6 +2522,7 @@ function npc_send_lock_duties(PDO $pdo, array $shift, int $now): void
         $op = OTHER_OPS[(int)$d['id'] % count(OTHER_OPS)];
         $pdo->prepare("UPDATE lock_duties SET state = 'sent', sent_by = ?, sent_at = ? WHERE id = ? AND state = 'pending'")
             ->execute([$op['name'] . '（' . $op['id'] . '）', $now, (int)$d['id']]);
+        bump_state_rev($pdo);
     }
 }
 
@@ -2543,6 +2544,7 @@ function start_lock_visit(PDO $pdo, array $duty, string $phase, int $now): void
     $work = scaled_sec(random_int(120, 300), world_speed($pdo));
     $pdo->prepare("UPDATE units SET status = 'dutyout', duty_id = ?, duty_phase = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = ?, route_json = NULL, route_kind = 'line' WHERE id = ?")
         ->execute([(int)$duty['id'], $phase, (float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng'], $now, $travel, $now + $travel + $work, (int)$u['id']]);
+    bump_state_rev($pdo);
     // 鍵のある物件は出向時に鍵を持ち出す（貸出記録。帰所時に返納される）
     if ((int)($prop['has_key'] ?? 1) === 1) {
         $chk = $pdo->prepare('SELECT COUNT(*) FROM key_loans WHERE shift_id = ? AND property_id = ? AND unit_label = ? AND back_at IS NULL');
@@ -2583,6 +2585,7 @@ function run_lock_duties(PDO $pdo, array $shift, int $now): void
                 $pdo->prepare("UPDATE lock_duties SET state = 'done', lock_unit = ?, lock_done_at = ? WHERE id = ?")
                     ->execute([(string)$u['label'], $now, (int)$d['id']]);
             }
+            bump_state_rev($pdo);
         }
         $travel = max(60, (int)round(haversine_km((float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng']) * 120));
         $pdo->prepare("UPDATE units SET status = 'returning', from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = NULL WHERE id = ?")
