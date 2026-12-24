@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS properties (
     lng        DOUBLE NOT NULL,
     zones_json TEXT NOT NULL,              -- [{name, sensor}]
     has_key    TINYINT(1) NOT NULL DEFAULT 1, -- 警備鍵の有無（物件ごと）
+    lock_contract TINYINT(1) NOT NULL DEFAULT 0, -- 施解錠契約の有無（センサー数の少ない物件に付く）
     arm_at     INT NOT NULL DEFAULT 0,        -- 警戒開始（勤務開始からのゲーム分。-1=24h常時一部警戒 / 0=開始時点で警戒済み）
     arm_clock  INT NULL,                      -- 警戒開始の実時刻（0時からの分。退勤・閉店時刻。arm_at はこれから導出する）
     arm_lag    INT NOT NULL DEFAULT 0,        -- 警戒開始の遅れ（分）。終了時刻＋遅れで実際に警戒開始する
@@ -264,7 +265,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
     PRIMARY KEY (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-INSERT INTO schema_version (version, applied_at) VALUES (15, UNIX_TIMESTAMP())
+INSERT INTO schema_version (version, applied_at) VALUES (16, UNIX_TIMESTAMP())
     ON DUPLICATE KEY UPDATE version = version;
 
 -- 世界のメタ情報（遅延tickの最終実行時刻など、キー・バリュー）

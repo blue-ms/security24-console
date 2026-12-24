@@ -670,6 +670,7 @@ function renderProps() {
             '<span class="r1"><span class="pname">' + esc(p.name) + '</span><span class="sr ' + sr.cls + '">' + sr.label + '</span></span>' +
             '<span class="meta"><span>' + esc(p.area) + '</span><span class="mono">' + esc(p.cust_no) + '</span>' +
             (p.has_key ? '<span>鍵 ' + esc(p.key_label || '') + '</span>' : '<span>鍵なし</span>') +
+            (p.lock_contract ? '<span>施解錠契約</span>' : '') +
             '<span>発報履歴 ' + p.alarm_count + '件</span>' +
             (p.active_case_id ? '<span>' + esc(p.active_type_label || '') + '（' + stateLabel(p.active_state) + '）</span>' : '') +
             (active && active.owner_name ? '<span class="owner-meta">担当：' + esc(active.owner_name) + '</span>' : '') +

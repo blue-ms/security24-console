@@ -244,8 +244,8 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
         $usedNames = [];
         $usedCodes = [];
         $usedCust = [];
-        $insP = $pdo->prepare('INSERT INTO properties (shift_id, station_id, code, cust_no, name, area, addr, kind_tail, ec_center, machine_no, lat, lng, zones_json, has_key, arm_at, sr, arm_clock, arm_lag, arm_next, arm_close) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insP = $pdo->prepare('INSERT INTO properties (shift_id, station_id, code, cust_no, name, area, addr, kind_tail, ec_center, machine_no, lat, lng, zones_json, has_key, arm_at, sr, arm_clock, arm_lag, arm_next, arm_close, lock_contract) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $propCountByArea = [];
         for ($i = 0; $i < $count; $i++) {
             $area = $areas[$i % count($areas)];
@@ -273,7 +273,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
             $custNo = substr($cust, 0, 4) . '-' . substr($cust, 4);
             [$lat, $lng] = coord_for($area, $code);
             $zones = [];
-            foreach (ZONE_SETS[$kind['zs']] as $zi => $zn) {
+            foreach (array_slice(ZONE_SETS[$kind['zs']], 0, (int)($kind['zn'] ?? 6)) as $zi => $zn) {
                 $zones[] = ['name' => $zn, 'sensor' => SENSOR_KIND[$zi % count(SENSOR_KIND)]];
             }
             $addr = $city . pick(GEN_TOWNS) . random_int(1, 20) . '-' . random_int(1, 30) . '-' . random_int(1, 20);
@@ -309,6 +309,8 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
                 // 鍵の有無は物件ごとに分ける（ブルーの指示）。物件コードから決定的に決め、約4分の1を鍵なしとする
                 (abs(crc32($code)) % 4 === 0) ? 0 : 1,
                 $armAt, $srInit, $armClock, $armLag, $armNext, $srInit === 'part' ? null : $baseClose,
+                // 施解錠契約はセンサー数（ゾーン数）の少ない物件に付ける（ブルーの決定）
+                count($zones) <= 3 ? 1 : 0,
             ]);
             $propCountByArea[$area] = ($propCountByArea[$area] ?? 0) + 1;
         }
@@ -2479,7 +2481,7 @@ function ensure_lock_list(PDO $pdo, array $shift, int $now): void
     }
     meta_set($pdo, 'lock_list_date', $today);
     $sid = (int)$shift['id'];
-    $stmt = $pdo->prepare('SELECT * FROM properties WHERE shift_id = ?');
+    $stmt = $pdo->prepare('SELECT * FROM properties WHERE shift_id = ? AND lock_contract = 1');
     $stmt->execute([$sid]);
     $all = $stmt->fetchAll();
     if (!$all) {
@@ -2742,6 +2744,7 @@ function fetch_properties(PDO $pdo, int $shiftId): array
             'zones' => json_decode($p['zones_json'], true) ?: [],
             'key_label' => key_label_for($p),
             'has_key' => (int)($p['has_key'] ?? 1),
+            'lock_contract' => (int)($p['lock_contract'] ?? 0),
             'sr' => $p['sr'] ?? 'armed',
             'night_disarm' => (int)($p['night_disarm'] ?? 0),
             'alarm_count' => (int)$p['alarm_count'],
