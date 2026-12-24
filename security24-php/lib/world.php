@@ -2659,10 +2659,11 @@ function run_lock_duties(PDO $pdo, array $shift, int $now): void
 function fetch_lock_duties(PDO $pdo, int $shiftId): array
 {
     $today = date('Y-m-d');
-    $stmt = $pdo->prepare("SELECT * FROM lock_duties WHERE shift_id = ? AND (state != 'done' OR duty_date = ?) ORDER BY unlock_at, id");
+    $stmt = $pdo->prepare("SELECT d.*, s.name AS station_name FROM lock_duties d JOIN stations s ON s.id = d.station_id WHERE d.shift_id = ? AND (d.state != 'done' OR d.duty_date = ?) ORDER BY d.unlock_at, d.id");
     $stmt->execute([$shiftId, $today]);
     return array_map(fn($d) => [
         'id' => (int)$d['id'], 'duty_date' => $d['duty_date'], 'prop_name' => $d['prop_name'], 'place' => $d['place'],
+        'station_id' => (int)$d['station_id'], 'station_name' => $d['station_name'],
         'unlock_at' => (int)$d['unlock_at'], 'lock_at' => (int)$d['lock_at'], 'state' => $d['state'],
         'sent_by' => $d['sent_by'],
         'unlock_unit' => $d['unlock_unit'], 'unlock_done_at' => $d['unlock_done_at'] ? (int)$d['unlock_done_at'] : null,

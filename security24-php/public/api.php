@@ -501,6 +501,16 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             bump_state_rev($pdo);
             json_out(['ok' => true]);
         }
+        case 'send_lock_station': { // 待機所単位の一括送付（リストは待機所単位で扱う。ブルーの指示 2026-12-25）
+            $shift = active_shift($pdo);
+            if (!$shift) {
+                throw new RuntimeException('勤務がありません');
+            }
+            $pdo->prepare("UPDATE lock_duties SET state = 'sent', sent_by = ?, sent_at = ? WHERE shift_id = ? AND station_id = ? AND state = 'pending'")
+                ->execute([$label, $now, (int)$shift['id'], (int)($_POST['station_id'] ?? 0)]);
+            bump_state_rev($pdo);
+            json_out(['ok' => true]);
+        }
     }
     json_out(['ok' => false, 'error' => '不明なアクションです']);
 }
