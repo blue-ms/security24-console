@@ -1950,345 +1950,392 @@ function advance_world(PDO $pdo, bool $force = false): void
         $spd = world_speed($pdo);
         $cfg = app_config();
 
-        // 1) 発報生成: 経過時間 × 発生率（/分）× 速度 で期待値を出し、端数は確率で処理
-        $rate = (float)($cfg['alarm_rate_per_min'] ?? 0.6);
-        $expected = $dt * $spd * $rate / 60.0;
-        $n = (int)floor($expected);
-        if (random_int(0, 9999) / 10000 < ($expected - $n)) {
-            $n++;
-        }
-        for ($i = 0; $i < $n; $i++) {
-            create_alarm($pdo, $shift);
-        }
-
-        // 1.5) 地震連動（正本の地震情報の節）: 実データの取得（5分に1回）と波の進行
-        quake_fetch_and_update($pdo, $now);
-        quake_process_waves($pdo, $shift, $now);
-
-        // 1.6) レコードの保存期間は最大1年間（全体共通）: 1日に1回、古い勤務を掃除する
-        $lastPurge = (int)(meta_get($pdo, 'last_purge_at', '0') ?? '0');
-        if ($now - $lastPurge >= 86400) {
-            meta_set($pdo, 'last_purge_at', (string)$now);
-            purge_old_records($pdo, $now);
-        }
-
-        // 1.7) 警戒開始・解除（正本の armAt 方式）: 警戒開始、セット忘れ、朝の解除、
-        //      深夜の一時解除、操作に伴う誤操作発報
-        arm_process($pdo, $shift, $now);
-
-        // 2) 電話の進行（接続→通話中→結論の反映の二段階。不通は接続時刻で確定）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.call_state = 'calling' AND c.call_result_at <= ?");
-        $stmt->execute([$shift['id'], $now]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if ($c) {
-                connect_ec_call($pdo, $c);
+        try {
+            // 1) 発報生成: 経過時間 × 発生率（/分）× 速度 で期待値を出し、端数は確率で処理
+            $rate = (float)($cfg['alarm_rate_per_min'] ?? 0.6);
+            $expected = $dt * $spd * $rate / 60.0;
+            $n = (int)floor($expected);
+            if (random_int(0, 9999) / 10000 < ($expected - $n)) {
+                $n++;
             }
-        }
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.call_state = 'talking' AND c.call_reveal_at IS NOT NULL AND c.call_reveal_at <= ?");
-        $stmt->execute([$shift['id'], $now]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if ($c) {
-                reveal_ec_call($pdo, $c);
+            for ($i = 0; $i < $n; $i++) {
+                create_alarm($pdo, $shift);
             }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 1', $e);
         }
-        // 2.5) 不通後の折り返し入電（予定が来た分だけ発火）
-        fire_ec_callbacks($pdo, $shift);
-
-        // 2.6) NPC管制員: 緊急連絡先への電話で誤操作が判明した案件の後処理。
-        //      隊員が現着前なら出動を取りやめて誤報として処理完了する。
-        //      現着後（arrived 以降）はそのまま完走させる
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.owner_kind = 'npc' AND c.misop_revealed = 1 AND c.record_result IS NULL AND c.state IN ('claimed', 'dispatched')");
-        $stmt->execute([$shift['id']]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c) {
-                continue;
+        try {
+            // 1.5) 地震連動（正本の地震情報の節）: 実データの取得（5分に1回）と波の進行
+            quake_fetch_and_update($pdo, $now);
+            quake_process_waves($pdo, $shift, $now);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 1.5', $e);
+        }
+        try {
+            // 1.6) レコードの保存期間は最大1年間（全体共通）: 1日に1回、古い勤務を掃除する
+            $lastPurge = (int)(meta_get($pdo, 'last_purge_at', '0') ?? '0');
+            if ($now - $lastPurge >= 86400) {
+                meta_set($pdo, 'last_purge_at', (string)$now);
+                purge_old_records($pdo, $now);
             }
-            $actor = (string)$c['owner_name'];
-            if (!empty($c['unit_id'])) {
-                $uid = (int)$c['unit_id'];
-                // 帰投中の隊への転戦予約だった場合は、予約を取り消すだけにする
-                // （隊員は前の案件から帰投中であり、その帰投はそのまま続く）
-                if ((int)(meta_get($pdo, 'chain_' . $uid, '0') ?? '0') === (int)$c['id']) {
-                    $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute(['chain_' . $uid]);
-                } else {
-                    $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
-                    $uStmt->execute([$uid]);
-                    $u = $uStmt->fetch();
-                    if ($u && in_array($u['status'], ['keyout', 'enroute'], true) && (int)($u['case_id'] ?? 0) === (int)$c['id']) {
-                        send_unit_returning($pdo, $c, $actor, '退却 ― ' . $actor);
-                    }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 1.6', $e);
+        }
+        try {
+            // 1.7) 警戒開始・解除（正本の armAt 方式）: 警戒開始、セット忘れ、朝の解除、
+            //      深夜の一時解除、操作に伴う誤操作発報
+            arm_process($pdo, $shift, $now);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 1.7', $e);
+        }
+        try {
+            // 2) 電話の進行（接続→通話中→結論の反映の二段階。不通は接続時刻で確定）
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.call_state = 'calling' AND c.call_result_at <= ?");
+            $stmt->execute([$shift['id'], $now]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if ($c) {
+                    connect_ec_call($pdo, $c);
                 }
             }
-            $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ?, unit_id = NULL WHERE id = ?")
-                ->execute(['緊急連絡先への電話で誤操作が判明したため、出動を取りやめて誤報として処理。', $now, $c['id']]);
-            $c = get_case($pdo, (int)$cid);
-            add_signal($pdo, $c, $actor, '異常有無：誤報');
-            add_signal($pdo, $c, $actor, '処理完了');
-        }
-
-        // 3) 二重警報の追加発報
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.is_double = 0 AND c.double_at IS NOT NULL AND c.double_at <= ? AND c.state != 'closed'");
-        $stmt->execute([$shift['id'], $now]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c) {
-                continue;
-            }
-            $zones = json_decode($c['zones_json'], true) ?: [];
-            $others = array_filter($zones, fn($z) => $z['name'] !== $c['zone_name']);
-            $z2 = $others ? pick(array_values($others)) : null;
-            $pdo->prepare('UPDATE cases SET is_double = 1, silenced = 0, double_zone_name = ? WHERE id = ?')
-                ->execute([$z2['name'] ?? $c['zone_name'], $cid]);
-            add_signal($pdo, $c, '', '二重警報 ― ' . ($z2['name'] ?? $c['zone_name']) . ' 追加発報');
-        }
-
-        // 4) NPC管制員による受信確認（正本の猶予4〜8秒の中間値6秒＝速度で割り戻した
-        //    実効秒数 経過後、キャパに空きのある管制員へ）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'new' AND c.type != 'patrol' AND c.created_at <= ? ORDER BY c.id");
-        $stmt->execute([$shift['id'], $now - scaled_sec(6, $spd)]);
-        $newIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        if ($newIds) {
-            $counts = [];
-            // 未セット案件はキャパに数えない（ブルーの指摘 2026-12-24）: 未セットは
-            // 警戒開始まで解消せず長時間残るため、数えるとNPC管制員の枠を塞いで
-            // 通常の発報を受け付けられなくなる（140件滞留の一因だった）
-            $q = $pdo->prepare("SELECT owner_name, COUNT(*) AS n FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND state != 'closed' AND type != 'set' GROUP BY owner_name");
-            $q->execute([$shift['id']]);
-            foreach ($q->fetchAll() as $row) {
-                $counts[$row['owner_name']] = (int)$row['n'];
-            }
-            $rr = (int)(meta_get($pdo, 'claim_rr', '0') ?? 0);
-            foreach ($newIds as $cid) {
-                for ($t = 0; $t < count(OTHER_OPS); $t++) {
-                    $op = OTHER_OPS[($rr + $t) % count(OTHER_OPS)];
-                    $label = $op['name'] . '（' . $op['id'] . '）';
-                    if (($counts[$label] ?? 0) < $op['cap']) {
-                        $pdo->prepare("UPDATE cases SET state = 'claimed', owner_kind = 'npc', owner_name = ?, claimed_at = ? WHERE id = ? AND state = 'new'")
-                            ->execute([$label, $now, $cid]);
-                        $c = get_case($pdo, (int)$cid);
-                        add_signal($pdo, $c, $label, '受信確認 ― 管制員 ' . $op['name']);
-                        // NPC管制員も緊急連絡先へ電話する（ブルーの指示 2026-12-23）。
-                        // 事前連絡の時間帯内の案件は電話せず誤報処理する（手順5）。
-                        // 指令は電話の結果を待たず並行して進める（正本の原則どおり）。
-                        // 電話の進行・折り返しはこの卓の中で完結させる
-                        if ((int)($c['notice_covers'] ?? 0) !== 1 && ($c['call_state'] ?? 'none') === 'none') {
-                            start_ec_call($pdo, $c, $label);
-                        }
-                        $counts[$label] = ($counts[$label] ?? 0) + 1;
-                        $rr++;
-                        break;
-                    }
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.call_state = 'talking' AND c.call_reveal_at IS NOT NULL AND c.call_reveal_at <= ?");
+            $stmt->execute([$shift['id'], $now]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if ($c) {
+                    reveal_ec_call($pdo, $c);
                 }
             }
-            meta_set($pdo, 'claim_rr', (string)$rr);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 2', $e);
         }
-
-        // 5) NPC管制員の案件への出動指令（物件の待機所→近隣の順に空きNPC隊員）。
-        //    未セット案件は原則出動の対象ではないが、緊急連絡先への電話が不通
-        //    だった場合と、「退館済みでセットできない」と回答があった場合は
-        //    出動してよい（ブルーの指示 2026-12-24）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND (c.call_outcome LIKE '電話不通%' OR c.call_outcome LIKE '%セットできないとの回答')))");
-        $stmt->execute([$shift['id']]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c) {
-                continue;
-            }
-            // 受信確認から処理まで少し間を空ける（ブルーの指示 2026-12-23）。
-            // 案件ごとに5〜20秒（速度で割った実効秒数）。出動指令・事前連絡の
-            // 誤報処理のどちらにも効かせる
-            $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
-            if ($now < (int)($c['claimed_at'] ?? 0) + $dispatchDelay) {
-                continue;
-            }
-            // 事前連絡の時間帯内の発報は出動させず、誤報として処理する（正本の
-            // 判断をNPC管制員にも適用。ブルーの指示 2026-12-23）
-            if ((int)($c['notice_covers'] ?? 0) === 1) {
-                $notice = !empty($c['prior_notice_json']) ? json_decode($c['prior_notice_json'], true) : null;
-                $summary = '事前連絡（' . ($notice['title'] ?? '工事・点検') . '／' . ($notice['window'] ?? '') . '）の時間帯内の発報のため、出動なしで誤報として処理。';
-                $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ? WHERE id = ?")
-                    ->execute([$summary, $now, $c['id']]);
-                add_signal($pdo, $c, $c['owner_name'], '異常有無：誤報');
-                add_signal($pdo, $c, $c['owner_name'], '処理完了');
-                continue;
-            }
-            $dist = null;
-            $unit = find_free_npc_unit($pdo, $c, $dist);
-            if ($unit) {
-                // 30km超の隊しかいない場合は指令を保留する（ブルーの指示
-                // 2026-12-23、昨夜の宮古→盛岡85km指令を受けて）。受信確認から
-                // 10分（速度で割った実効秒数）待っても近くの隊が空かなければ、
-                // 遠くても最寄りの隊を出す。人間の手動指令には適用しない
-                if ($dist !== null && $dist > 30.0 && $now < (int)($c['claimed_at'] ?? 0) + scaled_sec(600, $spd)) {
+        try {
+            // 2.5) 不通後の折り返し入電（予定が来た分だけ発火）
+            fire_ec_callbacks($pdo, $shift);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 2.5', $e);
+        }
+        try {
+            // 2.6) NPC管制員: 緊急連絡先への電話で誤操作が判明した案件の後処理。
+            //      隊員が現着前なら出動を取りやめて誤報として処理完了する。
+            //      現着後（arrived 以降）はそのまま完走させる
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.owner_kind = 'npc' AND c.misop_revealed = 1 AND c.record_result IS NULL AND c.state IN ('claimed', 'dispatched')");
+            $stmt->execute([$shift['id']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c) {
                     continue;
                 }
-                dispatch_unit($pdo, $c, $unit, $c['owner_name']);
-            }
-        }
-
-        // 5.5) 交通事故: 事故予定時刻を過ぎた出動中案件を確認する（正本 checkAccidents）。
-        //    出動中でなくなった案件の事故予定は取り消す。道路ルート取得などで現着予定が
-        //    事故予定より先に来た場合は事故にしない
-        $pdo->prepare("UPDATE cases SET accident_at = NULL WHERE shift_id = ? AND accident_at IS NOT NULL AND state != 'dispatched'")
-            ->execute([$shift['id']]);
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'dispatched' AND c.accident_at IS NOT NULL AND c.accident_at <= ?");
-        $stmt->execute([$shift['id'], $now]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c || empty($c['unit_id'])) {
-                continue;
-            }
-            $uq = $pdo->prepare('SELECT move_start, move_eta FROM units WHERE id = ?');
-            $uq->execute([$c['unit_id']]);
-            $uu = $uq->fetch();
-            if ($uu && $uu['move_start'] && $uu['move_eta'] && $now >= (int)$uu['move_start'] + (int)$uu['move_eta']) {
-                $pdo->prepare('UPDATE cases SET accident_at = NULL WHERE id = ?')->execute([$cid]);
-                continue; // 現着予定を過ぎている隊は事故にしない
-            }
-            trigger_accident($pdo, $c);
-        }
-
-        // 5.9) 施解錠リスト（計画業務）: 朝の生成、NPC管制員の送付、隊員の出向処理
-        ensure_lock_list($pdo, $shift, $now);
-        npc_send_lock_duties($pdo, $shift, $now);
-        run_lock_duties($pdo, $shift, $now);
-
-        // 6) 隊員の移動・検索・報告の進行（絶対時刻ベース）
-        $stmt = $pdo->prepare("SELECT * FROM units WHERE shift_id = ? AND status IN ('keyout','enroute','searching','returning','accident')");
-        $stmt->execute([$shift['id']]);
-        foreach ($stmt->fetchAll() as $u) {
-            if ($u['status'] === 'keyout') {
-                $kc = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
-                if ($kc && empty($kc['msg_viewed'])) {
-                    /* メッセージ確認が済むまでは出納も出発も進まない（ブルーの指示）。
-                       NPC隊員は人間らしいラグ（案件ごとに8〜32秒）で自動で確認する。
-                       人間隊員は端末で「発報メッセージを表示」を押すまで待つ */
-                    if ($u['kind'] === 'npc') {
-                        $confirmAt = (int)$kc['dispatched_at'] + scaled_sec(8 + ((int)$kc['id'] * 7) % 25, $spd);
-                        if ($now >= $confirmAt) {
-                            $pdo->prepare('UPDATE cases SET msg_viewed = 1 WHERE id = ?')->execute([$kc['id']]);
-                            $kc['msg_viewed'] = 1;
-                            schedule_key_checkout($pdo, $u);
+                $actor = (string)$c['owner_name'];
+                if (!empty($c['unit_id'])) {
+                    $uid = (int)$c['unit_id'];
+                    // 帰投中の隊への転戦予約だった場合は、予約を取り消すだけにする
+                    // （隊員は前の案件から帰投中であり、その帰投はそのまま続く）
+                    if ((int)(meta_get($pdo, 'chain_' . $uid, '0') ?? '0') === (int)$c['id']) {
+                        $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute(['chain_' . $uid]);
+                    } else {
+                        $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
+                        $uStmt->execute([$uid]);
+                        $u = $uStmt->fetch();
+                        if ($u && in_array($u['status'], ['keyout', 'enroute'], true) && (int)($u['case_id'] ?? 0) === (int)$c['id']) {
+                            send_unit_returning($pdo, $c, $actor, '退却 ― ' . $actor);
                         }
                     }
-                } elseif ($kc) {
-                    // 確認済み: まず出納の予定時刻が来たら出納し、その後の出発予定で出発する
-                    $kco = meta_get($pdo, 'kco_' . (int)$u['id']);
-                    if ($kco !== null && $now >= (int)$kco) {
-                        perform_key_checkout($pdo, $kc, $u);
-                    } elseif ($kco === null && $now >= (int)$u['move_start']) {
-                        $pdo->prepare("UPDATE units SET status = 'enroute' WHERE id = ?")->execute([$u['id']]);
-                        add_signal($pdo, $kc, $u['label'], '出発 ― ' . $u['label']);
-                    }
                 }
-            } elseif ($u['status'] === 'enroute' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
-                $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
-                /* 点検（検索）の所要と、報告作成の所要は分ける（ブルーの指示: 報告の作成は
-                   時間をかけさせる）。報告予定 = 点検終了 ＋ 作成時間（30〜90秒）。
-                   点検の所要は物件の規模（ゾーン数）に応じて決める（ブルーの指示）:
-                   1ゾーンあたり45〜75秒、下限180秒（もう少し伸ばす調整済み） */
-                $zoneCount = max(1, count(json_decode($c['zones_json'] ?? '[]', true) ?: []));
-                $searchEnd = $now + scaled_sec(max(180, $zoneCount * random_int(45, 75)), $spd);
-                $pdo->prepare("UPDATE units SET status = 'searching', search_end = ?, report_at = ? WHERE id = ?")
-                    ->execute([$searchEnd, $searchEnd + scaled_sec(random_int(30, 90), $spd), $u['id']]);
-                if ($c) {
-                    $pdo->prepare("UPDATE cases SET state = 'searching', arrived_at = ?, search_at = ? WHERE id = ?")->execute([$now, $now, $c['id']]);
-                    add_signal($pdo, $c, $u['label'], '現着 ― ' . $u['label']);
-                    // 自分の案件は現着のタイミングで隊員から入電が入る（正本 pushIncoming）
-                    push_officer_call($pdo, $c, $u, 'arrive');
-                    // 検索のライブ感: 結果とゾーンごとの点検結果をこの時点で計画しておく
-                    $fresh = get_case($pdo, (int)$c['id']);
-                    if ($fresh) {
-                        npc_plan_search($pdo, $fresh, $u);
-                    }
-                }
-            } elseif ($u['status'] === 'searching' && $u['kind'] === 'npc' && $u['search_end'] && $now < (int)$u['search_end']) {
-                // 検索の経過に合わせてゾーンを1つずつ点検済みにしていく（コンソールの点検状況に出る）
-                $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
-                if ($c && $c['state'] === 'searching') {
-                    npc_progress_search($pdo, $c, $u, $now);
-                }
-            } elseif ($u['status'] === 'searching' && $u['kind'] === 'npc' && $u['search_end'] && $now >= (int)$u['search_end']) {
-                $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
-                if ($c && $c['state'] === 'searching') {
-                    // 点検は終わっているので、ゾーンの点検結果を全て確定させる
-                    npc_progress_search($pdo, $c, $u, $now);
-                    /* 報告は現着入電を開くのを待つ（ブルーの指示）。点検が終わっていても、
-                       着信中の隊員入電（現着入電）が残っている間は報告を作成し始めない。
-                       入電が完了したら、answer_call が報告予定を作成時間ぶん後ろへずらし、
-                       そこから作成時間をかけて報告が送られる。入電が無い案件は待たない */
-                    $ring = $pdo->prepare("SELECT COUNT(*) FROM console_calls WHERE case_id = ? AND kind = 'unit' AND state = 'ringing'");
-                    $ring->execute([$c['id']]);
-                    if ((int)$ring->fetchColumn() === 0 && $u['report_at'] && $now >= (int)$u['report_at']) {
-                        npc_make_report($pdo, $c, $u);
-                    }
-                } else {
-                    $pdo->prepare("UPDATE units SET status = 'onscene' WHERE id = ?")->execute([$u['id']]);
-                }
-            } elseif ($u['status'] === 'returning' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
-                // 人間隊員の帰所は自動で完了させない。端末の「帰所完了」ボタンで確定する（現着と同じ手動フロー。ブルーの指示）。
-                // 鍵のある物件への転戦が予約されていれば、帰着からそのまま出動フローへつなぐ
-                arrive_station($pdo, $u);
-            } elseif ($u['status'] === 'accident' && $u['busy_until'] && $now >= (int)$u['busy_until']) {
-                // 交通事故の処理が終わり、待機所へ復帰して待機を再開する
-                $pdo->prepare("UPDATE units SET status = 'standby', case_id = NULL, route_json = NULL, route_kind = NULL, busy_until = NULL WHERE id = ?")->execute([$u['id']]);
-                // 復帰時に、出納した鍵も返納済みにする。事故の発生時点で
-                // units.case_id は外れているため案件からは辿れない。その隊が
-                // 持っている貸出中の鍵は当該分だけなので、隊員名で返納する
-                $pdo->prepare('UPDATE key_loans SET back_at = ? WHERE shift_id = ? AND unit_label = ? AND back_at IS NULL')
-                    ->execute([$now, (int)$u['shift_id'], (string)$u['label']]);
-            }
-        }
-
-        // 7) NPC管制員: 報告済み案件の管制記録と処理完了（報告から60秒後）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'reported' AND c.owner_kind = 'npc'");
-        $stmt->execute([$shift['id']]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c || empty($c['report_json'])) {
-                continue;
-            }
-            $rep = json_decode($c['report_json'], true) ?: [];
-            if ($now < (int)($rep['at'] ?? 0) + scaled_sec(60, $spd)) {
-                continue;
-            }
-            // NPC管制員も、人間管制員と同じく現場報告を確認して承認してから処理する
-            if (empty($c['report_approved_at'])) {
-                $pdo->prepare('UPDATE cases SET report_approved_at = ?, report_approved_by = ? WHERE id = ?')
-                    ->execute([$now, $c['owner_name'], $cid]);
+                $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ?, unit_id = NULL WHERE id = ?")
+                    ->execute(['緊急連絡先への電話で誤操作が判明したため、出動を取りやめて誤報として処理。', $now, $c['id']]);
                 $c = get_case($pdo, (int)$cid);
-                add_signal($pdo, $c, $c['owner_name'], '現場報告を承認 ― ' . $c['owner_name']);
+                add_signal($pdo, $c, $actor, '異常有無：誤報');
+                add_signal($pdo, $c, $actor, '処理完了');
             }
-            $pdo->prepare('UPDATE cases SET record_result = ? WHERE id = ?')->execute([$rep['result'] ?? '異常なし', $cid]);
-            $c = get_case($pdo, (int)$cid);
-            add_signal($pdo, $c, $c['owner_name'], '異常有無：' . ($rep['result'] ?? ''));
-            if (!empty($c['unit_id'])) {
-                send_unit_returning($pdo, $c, $c['owner_name'], '帰投 ― ' . $c['owner_name']);
-            }
-            $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $cid]);
-            add_signal($pdo, $c, $c['owner_name'], '処理完了');
-            officer_arm_on_close($pdo, $c);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 2.6', $e);
         }
-
-        // 7.5) 人間管制員の案件: 現場報告が承認されたら、NPC隊員は帰投を始める
-        //      （処理完了は人間管制員が手動で行う。承認後の帰投開始が無かった不具合の修正）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'reported' AND c.owner_kind = 'human' AND c.report_approved_at IS NOT NULL");
-        $stmt->execute([$shift['id']]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
-            $c = get_case($pdo, (int)$cid);
-            if (!$c || empty($c['unit_id'])) {
-                continue;
+        try {
+            // 3) 二重警報の追加発報
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.is_double = 0 AND c.double_at IS NOT NULL AND c.double_at <= ? AND c.state != 'closed'");
+            $stmt->execute([$shift['id'], $now]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c) {
+                    continue;
+                }
+                $zones = json_decode($c['zones_json'], true) ?: [];
+                $others = array_filter($zones, fn($z) => $z['name'] !== $c['zone_name']);
+                $z2 = $others ? pick(array_values($others)) : null;
+                $pdo->prepare('UPDATE cases SET is_double = 1, silenced = 0, double_zone_name = ? WHERE id = ?')
+                    ->execute([$z2['name'] ?? $c['zone_name'], $cid]);
+                add_signal($pdo, $c, '', '二重警報 ― ' . ($z2['name'] ?? $c['zone_name']) . ' 追加発報');
             }
-            $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
-            $uStmt->execute([$c['unit_id']]);
-            $uu = $uStmt->fetch();
-            if ($uu && $uu['kind'] === 'npc' && $uu['status'] === 'reported') {
-                $by = (string)($c['report_approved_by'] ?? '') ?: (string)$c['owner_name'];
-                send_unit_returning($pdo, $c, $by, '帰投 ― ' . $by);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 3', $e);
+        }
+        try {
+            // 4) NPC管制員による受信確認（正本の猶予4〜8秒の中間値6秒＝速度で割り戻した
+            //    実効秒数 経過後、キャパに空きのある管制員へ）
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'new' AND c.type != 'patrol' AND c.created_at <= ? ORDER BY c.id");
+            $stmt->execute([$shift['id'], $now - scaled_sec(6, $spd)]);
+            $newIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            if ($newIds) {
+                $counts = [];
+                // 未セット案件はキャパに数えない（ブルーの指摘 2026-12-24）: 未セットは
+                // 警戒開始まで解消せず長時間残るため、数えるとNPC管制員の枠を塞いで
+                // 通常の発報を受け付けられなくなる（140件滞留の一因だった）
+                $q = $pdo->prepare("SELECT owner_name, COUNT(*) AS n FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND state != 'closed' AND type != 'set' GROUP BY owner_name");
+                $q->execute([$shift['id']]);
+                foreach ($q->fetchAll() as $row) {
+                    $counts[$row['owner_name']] = (int)$row['n'];
+                }
+                $rr = (int)(meta_get($pdo, 'claim_rr', '0') ?? 0);
+                foreach ($newIds as $cid) {
+                    for ($t = 0; $t < count(OTHER_OPS); $t++) {
+                        $op = OTHER_OPS[($rr + $t) % count(OTHER_OPS)];
+                        $label = $op['name'] . '（' . $op['id'] . '）';
+                        if (($counts[$label] ?? 0) < $op['cap']) {
+                            $pdo->prepare("UPDATE cases SET state = 'claimed', owner_kind = 'npc', owner_name = ?, claimed_at = ? WHERE id = ? AND state = 'new'")
+                                ->execute([$label, $now, $cid]);
+                            $c = get_case($pdo, (int)$cid);
+                            add_signal($pdo, $c, $label, '受信確認 ― 管制員 ' . $op['name']);
+                            // NPC管制員も緊急連絡先へ電話する（ブルーの指示 2026-12-23）。
+                            // 事前連絡の時間帯内の案件は電話せず誤報処理する（手順5）。
+                            // 指令は電話の結果を待たず並行して進める（正本の原則どおり）。
+                            // 電話の進行・折り返しはこの卓の中で完結させる
+                            if ((int)($c['notice_covers'] ?? 0) !== 1 && ($c['call_state'] ?? 'none') === 'none') {
+                                start_ec_call($pdo, $c, $label);
+                            }
+                            $counts[$label] = ($counts[$label] ?? 0) + 1;
+                            $rr++;
+                            break;
+                        }
+                    }
+                }
+                meta_set($pdo, 'claim_rr', (string)$rr);
             }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 4', $e);
+        }
+        try {
+            // 5) NPC管制員の案件への出動指令（物件の待機所→近隣の順に空きNPC隊員）。
+            //    未セット案件は原則出動の対象ではないが、緊急連絡先への電話が不通
+            //    だった場合と、「退館済みでセットできない」と回答があった場合は
+            //    出動してよい（ブルーの指示 2026-12-24）
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND (c.call_outcome LIKE '電話不通%' OR c.call_outcome LIKE '%セットできないとの回答')))");
+            $stmt->execute([$shift['id']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c) {
+                    continue;
+                }
+                // 受信確認から処理まで少し間を空ける（ブルーの指示 2026-12-23）。
+                // 案件ごとに5〜20秒（速度で割った実効秒数）。出動指令・事前連絡の
+                // 誤報処理のどちらにも効かせる
+                $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
+                if ($now < (int)($c['claimed_at'] ?? 0) + $dispatchDelay) {
+                    continue;
+                }
+                // 事前連絡の時間帯内の発報は出動させず、誤報として処理する（正本の
+                // 判断をNPC管制員にも適用。ブルーの指示 2026-12-23）
+                if ((int)($c['notice_covers'] ?? 0) === 1) {
+                    $notice = !empty($c['prior_notice_json']) ? json_decode($c['prior_notice_json'], true) : null;
+                    $summary = '事前連絡（' . ($notice['title'] ?? '工事・点検') . '／' . ($notice['window'] ?? '') . '）の時間帯内の発報のため、出動なしで誤報として処理。';
+                    $pdo->prepare("UPDATE cases SET record_result = '誤報', record_summary = ?, state = 'closed', closed_at = ? WHERE id = ?")
+                        ->execute([$summary, $now, $c['id']]);
+                    add_signal($pdo, $c, $c['owner_name'], '異常有無：誤報');
+                    add_signal($pdo, $c, $c['owner_name'], '処理完了');
+                    continue;
+                }
+                $dist = null;
+                $unit = find_free_npc_unit($pdo, $c, $dist);
+                if ($unit) {
+                    // 30km超の隊しかいない場合は指令を保留する（ブルーの指示
+                    // 2026-12-23、昨夜の宮古→盛岡85km指令を受けて）。受信確認から
+                    // 10分（速度で割った実効秒数）待っても近くの隊が空かなければ、
+                    // 遠くても最寄りの隊を出す。人間の手動指令には適用しない
+                    if ($dist !== null && $dist > 30.0 && $now < (int)($c['claimed_at'] ?? 0) + scaled_sec(600, $spd)) {
+                        continue;
+                    }
+                    dispatch_unit($pdo, $c, $unit, $c['owner_name']);
+                }
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 5', $e);
+        }
+        try {
+            // 5.5) 交通事故: 事故予定時刻を過ぎた出動中案件を確認する（正本 checkAccidents）。
+            //    出動中でなくなった案件の事故予定は取り消す。道路ルート取得などで現着予定が
+            //    事故予定より先に来た場合は事故にしない
+            $pdo->prepare("UPDATE cases SET accident_at = NULL WHERE shift_id = ? AND accident_at IS NOT NULL AND state != 'dispatched'")
+                ->execute([$shift['id']]);
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'dispatched' AND c.accident_at IS NOT NULL AND c.accident_at <= ?");
+            $stmt->execute([$shift['id'], $now]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c || empty($c['unit_id'])) {
+                    continue;
+                }
+                $uq = $pdo->prepare('SELECT move_start, move_eta FROM units WHERE id = ?');
+                $uq->execute([$c['unit_id']]);
+                $uu = $uq->fetch();
+                if ($uu && $uu['move_start'] && $uu['move_eta'] && $now >= (int)$uu['move_start'] + (int)$uu['move_eta']) {
+                    $pdo->prepare('UPDATE cases SET accident_at = NULL WHERE id = ?')->execute([$cid]);
+                    continue; // 現着予定を過ぎている隊は事故にしない
+                }
+                trigger_accident($pdo, $c);
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 5.5', $e);
+        }
+        try {
+            // 5.9) 施解錠リスト（計画業務）: 朝の生成、NPC管制員の送付、隊員の出向処理
+            ensure_lock_list($pdo, $shift, $now);
+            npc_send_lock_duties($pdo, $shift, $now);
+            run_lock_duties($pdo, $shift, $now);
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 5.9', $e);
+        }
+        try {
+            // 6) 隊員の移動・検索・報告の進行（絶対時刻ベース）
+            $stmt = $pdo->prepare("SELECT * FROM units WHERE shift_id = ? AND status IN ('keyout','enroute','searching','returning','accident')");
+            $stmt->execute([$shift['id']]);
+            foreach ($stmt->fetchAll() as $u) {
+                if ($u['status'] === 'keyout') {
+                    $kc = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
+                    if ($kc && empty($kc['msg_viewed'])) {
+                        /* メッセージ確認が済むまでは出納も出発も進まない（ブルーの指示）。
+                           NPC隊員は人間らしいラグ（案件ごとに8〜32秒）で自動で確認する。
+                           人間隊員は端末で「発報メッセージを表示」を押すまで待つ */
+                        if ($u['kind'] === 'npc') {
+                            $confirmAt = (int)$kc['dispatched_at'] + scaled_sec(8 + ((int)$kc['id'] * 7) % 25, $spd);
+                            if ($now >= $confirmAt) {
+                                $pdo->prepare('UPDATE cases SET msg_viewed = 1 WHERE id = ?')->execute([$kc['id']]);
+                                $kc['msg_viewed'] = 1;
+                                schedule_key_checkout($pdo, $u);
+                            }
+                        }
+                    } elseif ($kc) {
+                        // 確認済み: まず出納の予定時刻が来たら出納し、その後の出発予定で出発する
+                        $kco = meta_get($pdo, 'kco_' . (int)$u['id']);
+                        if ($kco !== null && $now >= (int)$kco) {
+                            perform_key_checkout($pdo, $kc, $u);
+                        } elseif ($kco === null && $now >= (int)$u['move_start']) {
+                            $pdo->prepare("UPDATE units SET status = 'enroute' WHERE id = ?")->execute([$u['id']]);
+                            add_signal($pdo, $kc, $u['label'], '出発 ― ' . $u['label']);
+                        }
+                    }
+                } elseif ($u['status'] === 'enroute' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
+                    $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
+                    /* 点検（検索）の所要と、報告作成の所要は分ける（ブルーの指示: 報告の作成は
+                       時間をかけさせる）。報告予定 = 点検終了 ＋ 作成時間（30〜90秒）。
+                       点検の所要は物件の規模（ゾーン数）に応じて決める（ブルーの指示）:
+                       1ゾーンあたり45〜75秒、下限180秒（もう少し伸ばす調整済み） */
+                    $zoneCount = max(1, count(json_decode($c['zones_json'] ?? '[]', true) ?: []));
+                    $searchEnd = $now + scaled_sec(max(180, $zoneCount * random_int(45, 75)), $spd);
+                    $pdo->prepare("UPDATE units SET status = 'searching', search_end = ?, report_at = ? WHERE id = ?")
+                        ->execute([$searchEnd, $searchEnd + scaled_sec(random_int(30, 90), $spd), $u['id']]);
+                    if ($c) {
+                        $pdo->prepare("UPDATE cases SET state = 'searching', arrived_at = ?, search_at = ? WHERE id = ?")->execute([$now, $now, $c['id']]);
+                        add_signal($pdo, $c, $u['label'], '現着 ― ' . $u['label']);
+                        // 自分の案件は現着のタイミングで隊員から入電が入る（正本 pushIncoming）
+                        push_officer_call($pdo, $c, $u, 'arrive');
+                        // 検索のライブ感: 結果とゾーンごとの点検結果をこの時点で計画しておく
+                        $fresh = get_case($pdo, (int)$c['id']);
+                        if ($fresh) {
+                            npc_plan_search($pdo, $fresh, $u);
+                        }
+                    }
+                } elseif ($u['status'] === 'searching' && $u['kind'] === 'npc' && $u['search_end'] && $now < (int)$u['search_end']) {
+                    // 検索の経過に合わせてゾーンを1つずつ点検済みにしていく（コンソールの点検状況に出る）
+                    $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
+                    if ($c && $c['state'] === 'searching') {
+                        npc_progress_search($pdo, $c, $u, $now);
+                    }
+                } elseif ($u['status'] === 'searching' && $u['kind'] === 'npc' && $u['search_end'] && $now >= (int)$u['search_end']) {
+                    $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
+                    if ($c && $c['state'] === 'searching') {
+                        // 点検は終わっているので、ゾーンの点検結果を全て確定させる
+                        npc_progress_search($pdo, $c, $u, $now);
+                        /* 報告は現着入電を開くのを待つ（ブルーの指示）。点検が終わっていても、
+                           着信中の隊員入電（現着入電）が残っている間は報告を作成し始めない。
+                           入電が完了したら、answer_call が報告予定を作成時間ぶん後ろへずらし、
+                           そこから作成時間をかけて報告が送られる。入電が無い案件は待たない */
+                        $ring = $pdo->prepare("SELECT COUNT(*) FROM console_calls WHERE case_id = ? AND kind = 'unit' AND state = 'ringing'");
+                        $ring->execute([$c['id']]);
+                        if ((int)$ring->fetchColumn() === 0 && $u['report_at'] && $now >= (int)$u['report_at']) {
+                            npc_make_report($pdo, $c, $u);
+                        }
+                    } else {
+                        $pdo->prepare("UPDATE units SET status = 'onscene' WHERE id = ?")->execute([$u['id']]);
+                    }
+                } elseif ($u['status'] === 'returning' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
+                    // 人間隊員の帰所は自動で完了させない。端末の「帰所完了」ボタンで確定する（現着と同じ手動フロー。ブルーの指示）。
+                    // 鍵のある物件への転戦が予約されていれば、帰着からそのまま出動フローへつなぐ
+                    arrive_station($pdo, $u);
+                } elseif ($u['status'] === 'accident' && $u['busy_until'] && $now >= (int)$u['busy_until']) {
+                    // 交通事故の処理が終わり、待機所へ復帰して待機を再開する
+                    $pdo->prepare("UPDATE units SET status = 'standby', case_id = NULL, route_json = NULL, route_kind = NULL, busy_until = NULL WHERE id = ?")->execute([$u['id']]);
+                    // 復帰時に、出納した鍵も返納済みにする。事故の発生時点で
+                    // units.case_id は外れているため案件からは辿れない。その隊が
+                    // 持っている貸出中の鍵は当該分だけなので、隊員名で返納する
+                    $pdo->prepare('UPDATE key_loans SET back_at = ? WHERE shift_id = ? AND unit_label = ? AND back_at IS NULL')
+                        ->execute([$now, (int)$u['shift_id'], (string)$u['label']]);
+                }
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 6', $e);
+        }
+        try {
+            // 7) NPC管制員: 報告済み案件の管制記録と処理完了（報告から60秒後）
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'reported' AND c.owner_kind = 'npc'");
+            $stmt->execute([$shift['id']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c || empty($c['report_json'])) {
+                    continue;
+                }
+                $rep = json_decode($c['report_json'], true) ?: [];
+                if ($now < (int)($rep['at'] ?? 0) + scaled_sec(60, $spd)) {
+                    continue;
+                }
+                // NPC管制員も、人間管制員と同じく現場報告を確認して承認してから処理する
+                if (empty($c['report_approved_at'])) {
+                    $pdo->prepare('UPDATE cases SET report_approved_at = ?, report_approved_by = ? WHERE id = ?')
+                        ->execute([$now, $c['owner_name'], $cid]);
+                    $c = get_case($pdo, (int)$cid);
+                    add_signal($pdo, $c, $c['owner_name'], '現場報告を承認 ― ' . $c['owner_name']);
+                }
+                $pdo->prepare('UPDATE cases SET record_result = ? WHERE id = ?')->execute([$rep['result'] ?? '異常なし', $cid]);
+                $c = get_case($pdo, (int)$cid);
+                add_signal($pdo, $c, $c['owner_name'], '異常有無：' . ($rep['result'] ?? ''));
+                if (!empty($c['unit_id'])) {
+                    send_unit_returning($pdo, $c, $c['owner_name'], '帰投 ― ' . $c['owner_name']);
+                }
+                $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $cid]);
+                add_signal($pdo, $c, $c['owner_name'], '処理完了');
+                officer_arm_on_close($pdo, $c);
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 7', $e);
+        }
+        try {
+            // 7.5) 人間管制員の案件: 現場報告が承認されたら、NPC隊員は帰投を始める
+            //      （処理完了は人間管制員が手動で行う。承認後の帰投開始が無かった不具合の修正）
+            $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'reported' AND c.owner_kind = 'human' AND c.report_approved_at IS NOT NULL");
+            $stmt->execute([$shift['id']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+                $c = get_case($pdo, (int)$cid);
+                if (!$c || empty($c['unit_id'])) {
+                    continue;
+                }
+                $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
+                $uStmt->execute([$c['unit_id']]);
+                $uu = $uStmt->fetch();
+                if ($uu && $uu['kind'] === 'npc' && $uu['status'] === 'reported') {
+                    $by = (string)($c['report_approved_by'] ?? '') ?: (string)$c['owner_name'];
+                    send_unit_returning($pdo, $c, $by, '帰投 ― ' . $by);
+                }
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 7.5', $e);
         }
     } finally {
         if ($locked) {

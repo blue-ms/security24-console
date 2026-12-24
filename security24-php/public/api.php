@@ -279,20 +279,6 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             json_out(['ok' => true, 'content' => $call['content'], 'kind' => $call['kind'] ?? '',
                       'case_id' => !empty($call['case_id']) ? (int)$call['case_id'] : null]);
         }
-        case 'dismiss_call': {
-            $stmt = $pdo->prepare('SELECT * FROM console_calls WHERE id = ?');
-            $stmt->execute([(int)($_POST['call_id'] ?? 0)]);
-            $call = $stmt->fetch();
-            if ($call && !empty($call['case_id'])) {
-                $callCase = get_case($pdo, (int)$call['case_id']);
-                if (!$callCase || $callCase['owner_kind'] !== 'human' || (int)$callCase['owner_user_id'] !== (int)$user['id']) {
-                    throw new RuntimeException('自卓宛の入電ではありません');
-                }
-            }
-            $pdo->prepare("UPDATE console_calls SET state = 'closed' WHERE id = ? AND state = 'done'")
-                ->execute([(int)($_POST['call_id'] ?? 0)]);
-            json_out(['ok' => true]);
-        }
         case 'preventive': { // 管制員からの予防派遣: 隊員と行き先は管制員が選ぶ（事前選択なし）
             $shift = active_shift($pdo);
             if (!$shift) {
