@@ -2,7 +2,7 @@
    キャッシュするのは静的アセット（CSS/JS/アイコン/manifest）のみ。
    API（api.php）やHTMLは常にネットワークから取得し、状態をキャッシュしない。
    アセットを更新したら CACHE_NAME の版数を上げること。 */
-const CACHE_NAME = 's24php-assets-v67';
+const CACHE_NAME = 's24php-assets-v68';
 const ASSETS = [
     'assets/style.css',
     'assets/console.js',

@@ -1042,9 +1042,10 @@ function renderAction(keepForm) {
     } else if (c.state === 'claimed') {
         if (c.type === 'set') {
             /* 未セット案件は原則出動の対象ではないが、緊急連絡先への電話が
-               不通だった場合は出動できる（ブルーの指示 2026-12-24。NPCと同じ）。
+               不通だった場合と、「退館済みでセットできない」と回答があった
+               場合は出動できる（ブルーの指示 2026-12-24。NPCと同じ）。
                それ以外は警戒開始されれば自動で解消する */
-            if (c.call_state === 'done' && String(c.call_outcome || '').indexOf('電話不通') === 0) {
+            if (c.call_state === 'done' && (String(c.call_outcome || '').indexOf('電話不通') === 0 || String(c.call_outcome || '').indexOf('セットできないとの回答') >= 0)) {
                 html += '<p class="hint" style="margin-bottom:2px"><b>出動指令</b> — 周辺の待機所を近い順に表示。</p>' +
                     stationDispatchHtml(c, mine);
             } else {

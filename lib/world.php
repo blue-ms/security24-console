@@ -2056,8 +2056,9 @@ function advance_world(PDO $pdo, bool $force = false): void
 
         // 5) NPC管制員の案件への出動指令（物件の待機所→近隣の順に空きNPC隊員）。
         //    未セット案件は原則出動の対象ではないが、緊急連絡先への電話が不通
-        //    だった場合は出動してよい（ブルーの指示 2026-12-24）
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND c.call_outcome LIKE '電話不通%'))");
+        //    だった場合と、「退館済みでセットできない」と回答があった場合は
+        //    出動してよい（ブルーの指示 2026-12-24）
+        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND (c.call_outcome LIKE '電話不通%' OR c.call_outcome LIKE '%セットできないとの回答'))");
         $stmt->execute([$shift['id']]);
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
             $c = get_case($pdo, (int)$cid);
