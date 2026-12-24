@@ -1162,6 +1162,20 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
     }
 }
 
+/* NPC隊員の帰投開始の予定を立てる（現場報告の承認後に呼ぶ）。
+   承認と同時に帰投するのではなく、隊員が自分の端末で帰投ボタンを押す
+   までのラグ（15〜45秒を速度で割った実効秒数）を置く。人間隊員は端末の
+   「帰投する」を自分で押すため対象外。予定は world_meta の ret_<隊員ID> */
+function schedule_unit_return(PDO $pdo, array $unit): void
+{
+    $key = 'ret_' . (int)$unit['id'];
+    if (meta_get($pdo, $key, '')) {
+        return; // 既に予定済み
+    }
+    $at = time() + scaled_sec(random_int(15, 45), world_speed($pdo));
+    meta_set($pdo, $key, (string)$at);
+}
+
 /* 鍵の出納の予定を立てる（メッセージ確認が済んだ時点で呼ぶ）。
    出納は確認と同時ではない（ブルーの指摘）: 確認の後、出納までのラグ
    （20〜50秒を速度で割った実効秒数）があってから tick が実際に出納する。
@@ -2307,7 +2321,20 @@ function advance_world(PDO $pdo, bool $force = false): void
                 $c = get_case($pdo, (int)$cid);
                 add_signal($pdo, $c, $c['owner_name'], '異常有無：' . ($rep['result'] ?? ''));
                 if (!empty($c['unit_id'])) {
-                    send_unit_returning($pdo, $c, $c['owner_name'], '帰投 ― ' . $c['owner_name']);
+                    // 帰投は管制員の指示ではなく隊員の操作として扱う（ブルーの
+                    // 指示 2026-12-25）: NPC隊員はボタン押しのラグ付きで予定し、
+                    // 処理完了とは切り離す。人間隊員は端末の帰投ボタンを待て
+                    // ない（案件が閉じると押せなくなる）ため、その場で隊員名義
+                    $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
+                    $uStmt->execute([$c['unit_id']]);
+                    $uu = $uStmt->fetch();
+                    if ($uu && $uu['status'] === 'reported') {
+                        if ($uu['kind'] === 'npc') {
+                            schedule_unit_return($pdo, $uu);
+                        } else {
+                            send_unit_returning($pdo, $c, $uu['label'], '帰投 ― ' . $uu['label']);
+                        }
+                    }
                 }
                 $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $cid]);
                 add_signal($pdo, $c, $c['owner_name'], '処理完了');
@@ -2317,8 +2344,9 @@ function advance_world(PDO $pdo, bool $force = false): void
             app_log_throwable('advance step 7', $e);
         }
         try {
-            // 7.5) 人間管制員の案件: 現場報告が承認されたら、NPC隊員は帰投を始める
-            //      （処理完了は人間管制員が手動で行う。承認後の帰投開始が無かった不具合の修正）
+            // 7.5) 人間管制員の案件: 現場報告が承認されたら、NPC隊員の帰投を
+            //      予定する（即時ではなく、隊員が帰投ボタンを押すまでのラグを
+            //      置く。実際の帰投開始は手順7.6。処理完了は人間管制員が手動）
             $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'reported' AND c.owner_kind = 'human' AND c.report_approved_at IS NOT NULL");
             $stmt->execute([$shift['id']]);
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
@@ -2330,12 +2358,40 @@ function advance_world(PDO $pdo, bool $force = false): void
                 $uStmt->execute([$c['unit_id']]);
                 $uu = $uStmt->fetch();
                 if ($uu && $uu['kind'] === 'npc' && $uu['status'] === 'reported') {
-                    $by = (string)($c['report_approved_by'] ?? '') ?: (string)$c['owner_name'];
-                    send_unit_returning($pdo, $c, $by, '帰投 ― ' . $by);
+                    schedule_unit_return($pdo, $uu);
                 }
             }
         } catch (Throwable $e) {
             app_log_throwable('advance step 7.5', $e);
+        }
+        try {
+            // 7.6) NPC隊員の帰投開始: 承認後に予定された時刻が来たら、隊員が
+            //      自分の操作で帰投を始める（信号は隊員名義。管制員の指示では
+            //      ない）。案件の処理完了とは切り離されているため、案件が
+            //      閉じた後でも帰投は始まる
+            $stmt = $pdo->query("SELECT k, v FROM world_meta WHERE k LIKE 'ret_%'");
+            foreach ($stmt->fetchAll() as $row) {
+                $suffix = substr((string)$row['k'], 4);
+                if (!ctype_digit($suffix)) {
+                    continue;
+                }
+                if ($now < (int)$row['v']) {
+                    continue;
+                }
+                $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
+                $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
+                $uStmt->execute([(int)$suffix]);
+                $uu = $uStmt->fetch();
+                if (!$uu || $uu['status'] !== 'reported' || empty($uu['case_id'])) {
+                    continue;
+                }
+                $rc = get_case($pdo, (int)$uu['case_id']);
+                if ($rc) {
+                    send_unit_returning($pdo, $rc, $uu['label'], '帰投 ― ' . $uu['label']);
+                }
+            }
+        } catch (Throwable $e) {
+            app_log_throwable('advance step 7.6', $e);
         }
     } finally {
         if ($locked) {

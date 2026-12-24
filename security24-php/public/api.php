@@ -455,10 +455,14 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 throw new RuntimeException('現場報告が未承認です。先に承認してください');
             }
             if (!empty($case['unit_id'])) {
-                $stmt = $pdo->prepare('SELECT status FROM units WHERE id = ?');
+                $stmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
                 $stmt->execute([$case['unit_id']]);
-                $us = $stmt->fetchColumn();
-                if (in_array($us, ['keyout', 'enroute', 'onscene', 'searching', 'reported'], true)) {
+                $uu = $stmt->fetch();
+                if ($uu && $uu['status'] === 'reported' && $uu['kind'] === 'npc') {
+                    // 報告済みのNPC隊員は、処理完了で強制帰投させず、隊員が
+                    // 帰投ボタンを押すラグ付きの予定に任せる（隊員名義になる）
+                    schedule_unit_return($pdo, $uu);
+                } elseif ($uu && in_array($uu['status'], ['keyout', 'enroute', 'onscene', 'searching', 'reported'], true)) {
                     send_unit_returning($pdo, $case, $label, '帰投 ― ' . $label);
                 }
             }
