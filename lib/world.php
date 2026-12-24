@@ -2365,9 +2365,13 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
         $sql .= ' AND p.station_id = ?';
         $args[] = $stationId;
     }
-    $sql .= ' ORDER BY c.id DESC LIMIT 300';
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($args);
+    // 区切り（ブルーの指示 2026-12-24）: 未完了の案件は全件残し、完了分だけ
+    // 直近300件に区切る。新しい順の一律300件だと、長勤務のときに古い未完了
+    // 案件（長距離の対応中など）が一覧から落ちてしまうため
+    $openSql = $sql . " AND c.state != 'closed'";
+    $closedSql = 'SELECT * FROM (' . $sql . " AND c.state = 'closed' ORDER BY c.id DESC LIMIT 300) AS closed_recent";
+    $stmt = $pdo->prepare('(' . $openSql . ') UNION ALL (' . $closedSql . ') ORDER BY id DESC');
+    $stmt->execute(array_merge($args, $args));
     return $stmt->fetchAll();
 }
 
