@@ -1320,7 +1320,45 @@ function start_ec_call(PDO $pdo, array $case, string $actor): void
     $kind = 'noanswer';
     $line = '';
     $resultText = '';
-    if ($ci['ec_center']) {
+    $setArm = 0; // 未セット案件で「これからセットする」と回答があった場合に立てる
+    if (($case['type'] ?? '') === 'set') {
+        // 未セット案件専用の電話文面（ブルーの指示 2026-12-24）: 異常の有無では
+        // なく「警戒がセットされていない」旨の連絡と、それへの応答にする。
+        // 応答の内訳は通常案件と同じ（防災センターは必ず応答／夜間は不通が
+        // 多く応答時は自宅／日中は現地が多い）。防災センターと現地の応答は
+        // 「これからセットする」ので、通話の反映時に警戒開始を早める
+        if ($ci['ec_center']) {
+            $kind = 'center';
+            $line = pick(PHONE_LINES_SET_CENTER);
+            $resultText = '応答あり — セットされていない旨を伝え、セットするとの回答';
+            $setArm = 1;
+            $connect = random_int(9, 30);
+        } elseif (ec_is_night()) {
+            if (random_int(1, 100) <= 50) {
+                $kind = 'noanswer';
+                $connect = 60;
+            } else {
+                $kind = 'home';
+                $line = 'はい、' . $ci['ec_short'] . 'です。' . pick(PHONE_LINES_SET_HOME);
+                $resultText = '応答あり — 退館済みで、今からではセットできないとの回答';
+                $connect = random_int(12, 48);
+            }
+        } elseif (random_int(1, 100) <= 25) {
+            $kind = 'noanswer';
+            $connect = 60;
+        } elseif (random_int(1, 100) <= 65) {
+            $kind = 'site';
+            $line = 'はい、' . $ci['ec_short'] . 'です。' . pick(PHONE_LINES_SET_SITE);
+            $resultText = '応答あり — セットされていない旨を伝え、セットするとの回答';
+            $setArm = 1;
+            $connect = random_int(12, 48);
+        } else {
+            $kind = 'home';
+            $line = 'はい、' . $ci['ec_short'] . 'です。' . pick(PHONE_LINES_SET_HOME);
+            $resultText = '応答あり — 退館済みで、今からではセットできないとの回答';
+            $connect = random_int(12, 48);
+        }
+    } elseif ($ci['ec_center']) {
         $kind = 'center';
         if ((int)$case['is_misop'] === 1 && (int)$case['misop_revealed'] !== 1) {
             $line = pick(PHONE_LINES_CENTER_MISOP);
@@ -1362,7 +1400,7 @@ function start_ec_call(PDO $pdo, array $case, string $actor): void
             $connect = random_int(12, 48);
         }
     }
-    $pending = json_encode(['kind' => $kind, 'line' => $line, 'result' => $resultText], JSON_UNESCAPED_UNICODE);
+    $pending = json_encode(['kind' => $kind, 'line' => $line, 'result' => $resultText, 'set_arm' => $setArm], JSON_UNESCAPED_UNICODE);
     $pdo->prepare("UPDATE cases SET call_state = 'calling', call_result_at = ?, call_line = ?, call_pending = ?, call_reveal_at = NULL, call_outcome = NULL WHERE id = ?")
         ->execute([$now + scaled_sec($connect, $spd), $line, $pending, $case['id']]);
     // 新しい発信をしたら、その物件への折り返し予定は取り消す（正本と同じ）
@@ -1408,6 +1446,14 @@ function reveal_ec_call(PDO $pdo, array $case): void
     $pdo->prepare("UPDATE cases SET call_state = 'done', call_outcome = ?, call_line = NULL, call_pending = NULL, call_reveal_at = NULL WHERE id = ?")
         ->execute([$resultText, $case['id']]);
     add_signal($pdo, $case, '', '緊急連絡先へ電話 ― ' . $ci['ec_name'] . '：応答あり。通話内容：「' . $line . '」');
+    // 未セット案件で「これからセットする」との回答があった場合は、連絡先が
+    // 実際にセットしに行くものとして警戒開始を数分後に早める。警戒が開始
+    // すれば未セット案件は既存の仕組みで自動解消する（警戒開始を確認）
+    if (($case['type'] ?? '') === 'set' && !empty($pend['set_arm'])) {
+        $armAt = time() + scaled_sec(random_int(180, 600), world_speed($pdo));
+        $pdo->prepare("UPDATE properties SET arm_next = ? WHERE id = ? AND sr = 'off' AND (arm_next IS NULL OR arm_next > ?)")
+            ->execute([$armAt, (int)$case['property_id'], $armAt]);
+    }
     if ($isMisop) {
         add_signal($pdo, $case, '', '誤操作判明 ― 在館中の本人による操作');
     }
@@ -1461,14 +1507,16 @@ function fire_ec_callbacks(PDO $pdo, array $shift): void
     $kept = array_values(array_filter($list, fn($e) => (int)($e['at'] ?? 0) > $now));
     meta_set($pdo, 'ec_callbacks', json_encode($kept, JSON_UNESCAPED_UNICODE));
     foreach ($due as $e) {
-        if (!empty($e['ec_center'])) {
-            $text = pick(CALLBACK_LINES_CENTER);
-        } elseif (!ec_is_night() && random_int(1, 100) <= 40) {
-            $text = 'もしもし、' . explode('（', (string)$e['ec_name'])[0] . 'です。' . pick(CALLBACK_LINES_SITE);
-        } else {
-            $text = 'もしもし、' . explode('（', (string)$e['ec_name'])[0] . 'です。' . pick(CALLBACK_LINES_HOME);
-        }
         $cbCase = !empty($e['case_id']) ? get_case($pdo, (int)$e['case_id']) : null;
+        // 未セット案件の折り返しは専用文面にする（ブルーの指示 2026-12-24）
+        $isSet = $cbCase && ($cbCase['type'] ?? '') === 'set';
+        if (!empty($e['ec_center'])) {
+            $text = pick($isSet ? CALLBACK_LINES_SET_CENTER : CALLBACK_LINES_CENTER);
+        } elseif (!ec_is_night() && random_int(1, 100) <= 40) {
+            $text = 'もしもし、' . explode('（', (string)$e['ec_name'])[0] . 'です。' . pick($isSet ? CALLBACK_LINES_SET_SITE : CALLBACK_LINES_SITE);
+        } else {
+            $text = 'もしもし、' . explode('（', (string)$e['ec_name'])[0] . 'です。' . pick($isSet ? CALLBACK_LINES_SET_HOME : CALLBACK_LINES_HOME);
+        }
         if ($cbCase && ($cbCase['owner_kind'] ?? '') === 'npc') {
             // NPC管制員の案件の折り返しは、その卓の中で完結させる: 入電パネルには
             // 出さず、NPCが応答したものとして内容まで信号履歴に残す
@@ -1942,7 +1990,10 @@ function advance_world(PDO $pdo, bool $force = false): void
         $newIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
         if ($newIds) {
             $counts = [];
-            $q = $pdo->prepare("SELECT owner_name, COUNT(*) AS n FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND state != 'closed' GROUP BY owner_name");
+            // 未セット案件はキャパに数えない（ブルーの指摘 2026-12-24）: 未セットは
+            // 警戒開始まで解消せず長時間残るため、数えるとNPC管制員の枠を塞いで
+            // 通常の発報を受け付けられなくなる（140件滞留の一因だった）
+            $q = $pdo->prepare("SELECT owner_name, COUNT(*) AS n FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND state != 'closed' AND type != 'set' GROUP BY owner_name");
             $q->execute([$shift['id']]);
             foreach ($q->fetchAll() as $row) {
                 $counts[$row['owner_name']] = (int)$row['n'];
@@ -1974,8 +2025,9 @@ function advance_world(PDO $pdo, bool $force = false): void
         }
 
         // 5) NPC管制員の案件への出動指令（物件の待機所→近隣の順に空きNPC隊員）。
-        //    未セット案件は出動の対象ではないので除く
-        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND c.type != 'set'");
+        //    未セット案件は原則出動の対象ではないが、緊急連絡先への電話が不通
+        //    だった場合は出動してよい（ブルーの指示 2026-12-24）
+        $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND c.call_outcome LIKE '電話不通%'))");
         $stmt->execute([$shift['id']]);
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
             $c = get_case($pdo, (int)$cid);
