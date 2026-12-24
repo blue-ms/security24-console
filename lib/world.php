@@ -313,17 +313,13 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
             $propCountByArea[$area] = ($propCountByArea[$area] ?? 0) + 1;
         }
 
-        // 隊員: 待機所ごとにエリア物件数で 1〜3名（常勤隊員=NPC）
+        // 隊員: 待機所ごとに最低2名、物件の多いエリアは2〜3名（常勤隊員=NPC）。
+        // 最低2名はブルーの指示（2026-12-24）: 1名だけの待機所では、その隊が
+        // 出払うと管内が空になり、遠方からの応援指令（盛岡の悲劇）を招くため
         $insU = $pdo->prepare('INSERT INTO units (shift_id, station_id, label, slot, kind, status, to_lat, to_lng) VALUES (?, ?, ?, ?, \'npc\', \'standby\', ?, ?)');
         foreach ($stationByArea as $area => $stationId) {
             $n = $propCountByArea[$area] ?? 0;
-            if ($n <= 3) {
-                $cnt = 1;
-            } elseif ($n <= 6) {
-                $cnt = random_int(1, 2);
-            } else {
-                $cnt = random_int(2, 3);
-            }
+            $cnt = $n <= 6 ? 2 : random_int(2, 3);
             $city = city_of($area);
             for ($slot = 1; $slot <= $cnt; $slot++) {
                 $insU->execute([$shiftId, $stationId, $city . $slot, $slot, AREA_COORDS[$area][0], AREA_COORDS[$area][1]]);
