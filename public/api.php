@@ -318,8 +318,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             if ((int)$stmt->fetchColumn() > 0) {
                 throw new RuntimeException('対応中の案件がある物件です');
             }
-            $no = (int)$shift['next_reception_no'];
-            $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shift['id']]);
+            $no = alloc_reception_no($pdo, (int)$shift['id']);
             $zones = json_decode($prop['zones_json'], true) ?: [];
             $pdo->prepare('INSERT INTO cases (shift_id, reception_no, property_id, type, type_label, detail, zone_name, zone_idx, '
                 . 'state, owner_kind, owner_user_id, owner_name, created_at) VALUES (?, ?, ?, \'patrol\', \'予防派遣\', \'予防派遣\', ?, 0, \'claimed\', \'human\', ?, ?, ?)')
@@ -343,8 +342,11 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             if ($case['state'] !== 'new') {
                 throw new RuntimeException('既に受信確認済みです');
             }
-            $pdo->prepare("UPDATE cases SET state = 'claimed', owner_kind = 'human', owner_user_id = ?, owner_name = ?, claimed_at = ? WHERE id = ? AND state = 'new'")
-                ->execute([$user['id'], $label, $now, $case['id']]);
+            $claimStmt = $pdo->prepare("UPDATE cases SET state = 'claimed', owner_kind = 'human', owner_user_id = ?, owner_name = ?, claimed_at = ? WHERE id = ? AND state = 'new'");
+            $claimStmt->execute([$user['id'], $label, $now, $case['id']]);
+            if ($claimStmt->rowCount() === 0) {
+                throw new RuntimeException('既に受信確認済みです');
+            }
             add_signal($pdo, $case, $label, '受信確認 ― 管制員 ' . $user['name']);
             json_out(['ok' => true]);
         }
@@ -470,7 +472,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 $stmt = $pdo->prepare('SELECT status FROM units WHERE id = ?');
                 $stmt->execute([$case['unit_id']]);
                 $us = $stmt->fetchColumn();
-                if (in_array($us, ['enroute', 'onscene', 'searching', 'reported'], true)) {
+                if (in_array($us, ['keyout', 'enroute', 'onscene', 'searching', 'reported'], true)) {
                     send_unit_returning($pdo, $case, $label, '帰投 ― ' . $label);
                 }
             }
@@ -900,8 +902,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             }
             $op = OTHER_OPS[(int)$unit['station_id'] % count(OTHER_OPS)];
             $ownerName = $op['name'] . '（' . $op['id'] . '）';
-            $no = (int)$shift['next_reception_no'];
-            $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shift['id']]);
+            $no = alloc_reception_no($pdo, (int)$shift['id']);
             $zones = json_decode($prop['zones_json'], true) ?: [];
             $pdo->prepare('INSERT INTO cases (shift_id, reception_no, property_id, type, type_label, detail, zone_name, zone_idx, '
                 . 'state, owner_kind, owner_name, msg_viewed, created_at) VALUES (?, ?, ?, \'patrol\', \'予防派遣\', \'予防派遣\', ?, 0, \'claimed\', \'npc\', ?, 1, ?)')

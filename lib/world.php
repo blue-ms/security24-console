@@ -417,8 +417,7 @@ function create_alarm(PDO $pdo, array $shift): ?array
 
     $pdo->beginTransaction();
     try {
-        $no = (int)$shift['next_reception_no'];
-        $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shift['id']]);
+        $no = alloc_reception_no($pdo, (int)$shift['id']);
         $ins = $pdo->prepare('INSERT INTO cases (shift_id, reception_no, property_id, type, type_label, detail, zone_name, zone_idx, '
             . 'is_misop, prior_notice_json, notice_covers, double_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $ins->execute([
@@ -453,8 +452,7 @@ function create_case_for_property(PDO $pdo, array $shift, array $prop, string $t
     $label = $type === 'set' ? '未セット' : (SIG_TYPES[$type]['label'] ?? $type);
     $pdo->beginTransaction();
     try {
-        $no = (int)$shift['next_reception_no'];
-        $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shift['id']]);
+        $no = alloc_reception_no($pdo, (int)$shift['id']);
         $ins = $pdo->prepare('INSERT INTO cases (shift_id, reception_no, property_id, type, type_label, detail, zone_name, zone_idx, '
             . 'is_misop, prior_notice_json, notice_covers, double_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?)');
         $ins->execute([
@@ -550,9 +548,18 @@ function arm_process(PDO $pdo, array $shift, int $now): void
     $stmt->execute([$shift['id'], $now]);
     foreach ($stmt->fetchAll() as $prop) {
         // 警戒開始したら、翌日の終了時刻＋新しい遅れで次回を予約する。
-        // セットミス（5%）なら、その日のセットは無く警戒開始はさらに翌日になる
-        $closeDt = (int)$prop['arm_next'] - (int)($prop['arm_lag'] ?? 0) * 60;
-        $nextClose = $closeDt + 86400;
+        // セットミス（5%）なら、その日のセットは無く警戒開始はさらに翌日になる。
+        // 次回の終了時刻は保留中の終了時刻（arm_close）から日次で進める。
+        // arm_next から逆算すると、電話連絡で警戒開始を早めた物件では
+        // arm_next 自体が早めた時刻に置き換わっており、終了時刻がずれてしまう
+        if (!empty($prop['arm_close'])) {
+            $nextClose = (int)$prop['arm_close'];
+            while ($nextClose <= $now) {
+                $nextClose += 86400;
+            }
+        } else {
+            $nextClose = (int)$prop['arm_next'] - (int)($prop['arm_lag'] ?? 0) * 60 + 86400;
+        }
         $newLag = random_int(1, 100) <= 25 ? random_int(10, 120) : 0;
         $next = $nextClose + (random_int(1, 100) <= 5 ? 86400 : 0) + $newLag * 60;
         $pdo->prepare("UPDATE properties SET sr = 'armed', night_disarm = 0, arm_next = ?, arm_lag = ?, arm_close = ? WHERE id = ?")
@@ -842,8 +849,7 @@ function create_quake_case(PDO $pdo, array $shift, array $prop, string $type): v
     }
     $pdo->beginTransaction();
     try {
-        $no = (int)$shift['next_reception_no'];
-        $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shift['id']]);
+        $no = alloc_reception_no($pdo, (int)$shift['id']);
         $ins = $pdo->prepare('INSERT INTO cases (shift_id, reception_no, property_id, type, type_label, detail, zone_name, zone_idx, '
             . 'is_misop, prior_notice_json, notice_covers, double_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $ins->execute([
@@ -862,6 +868,23 @@ function create_quake_case(PDO $pdo, array $shift, array $prop, string $type): v
     if ($notice) {
         add_signal($pdo, $case, '', '事前連絡あり ― ' . $notice['title'] . '（' . $notice['window'] . '）');
     }
+}
+
+/* 受付番号の採番: 勤務行のカウンタを1文で原子的に進めて割り当てる。
+   呼び出し側が持っている勤務行の写し（next_reception_no）から読むと、
+   1回の世界進行で複数の案件を作ったときに同じ番号が重複してしまうため、
+   必ずこの関数で採番すること（LAST_INSERT_ID の式で採番と取得を分離しない） */
+function alloc_reception_no(PDO $pdo, int $shiftId): int
+{
+    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+        $pdo->prepare('UPDATE shifts SET next_reception_no = LAST_INSERT_ID(next_reception_no + 1) WHERE id = ?')
+            ->execute([$shiftId]);
+        return (int)$pdo->lastInsertId() - 1;
+    }
+    $pdo->prepare('UPDATE shifts SET next_reception_no = next_reception_no + 1 WHERE id = ?')->execute([$shiftId]);
+    $stmt = $pdo->prepare('SELECT next_reception_no FROM shifts WHERE id = ?');
+    $stmt->execute([$shiftId]);
+    return (int)$stmt->fetchColumn() - 1;
 }
 
 /* ---------- メタ情報（遅延tickの最終実行時刻など） ---------- */
@@ -1488,7 +1511,14 @@ function officer_arm_on_close(PDO $pdo, array $case): void
         return;
     }
     arm_property_now($pdo, $prop, time());
-    add_signal($pdo, $case, (string)($case['unit_label'] ?? ''), '現地で警戒をセット ― ' . (string)$case['prop_name']);
+    // 実行者は出動した隊員（get_case は隊員名を持たないため、隊員IDから引く）
+    $actor = '';
+    if (!empty($case['unit_id'])) {
+        $uStmt = $pdo->prepare('SELECT label FROM units WHERE id = ?');
+        $uStmt->execute([(int)$case['unit_id']]);
+        $actor = (string)($uStmt->fetchColumn() ?: '');
+    }
+    add_signal($pdo, $case, $actor, '現地で警戒をセット ― ' . (string)$case['prop_name']);
 }
 
 /* 不通後の折り返し予定（world_meta に JSON で保持。必ず来るものではなく35%だけ） */
@@ -1987,7 +2017,7 @@ function advance_world(PDO $pdo, bool $force = false): void
                     $uStmt = $pdo->prepare('SELECT * FROM units WHERE id = ?');
                     $uStmt->execute([$uid]);
                     $u = $uStmt->fetch();
-                    if ($u && in_array($u['status'], ['keyout', 'enroute'], true) && (int)($u['current_case_id'] ?? 0) === (int)$c['id']) {
+                    if ($u && in_array($u['status'], ['keyout', 'enroute'], true) && (int)($u['case_id'] ?? 0) === (int)$c['id']) {
                         send_unit_returning($pdo, $c, $actor, '退却 ― ' . $actor);
                     }
                 }
@@ -2205,14 +2235,11 @@ function advance_world(PDO $pdo, bool $force = false): void
             } elseif ($u['status'] === 'accident' && $u['busy_until'] && $now >= (int)$u['busy_until']) {
                 // 交通事故の処理が終わり、待機所へ復帰して待機を再開する
                 $pdo->prepare("UPDATE units SET status = 'standby', case_id = NULL, route_json = NULL, route_kind = NULL, busy_until = NULL WHERE id = ?")->execute([$u['id']]);
-                // 復帰時に、出納した鍵も返納済みにする
-                if ($u['case_id']) {
-                    $ac = get_case($pdo, (int)$u['case_id']);
-                    if ($ac) {
-                        $pdo->prepare('UPDATE key_loans SET back_at = ? WHERE shift_id = ? AND property_id = ? AND unit_label = ? AND back_at IS NULL')
-                            ->execute([$now, $ac['shift_id'], $ac['property_id'], $u['label']]);
-                    }
-                }
+                // 復帰時に、出納した鍵も返納済みにする。事故の発生時点で
+                // units.case_id は外れているため案件からは辿れない。その隊が
+                // 持っている貸出中の鍵は当該分だけなので、隊員名で返納する
+                $pdo->prepare('UPDATE key_loans SET back_at = ? WHERE shift_id = ? AND unit_label = ? AND back_at IS NULL')
+                    ->execute([$now, (int)$u['shift_id'], (string)$u['label']]);
             }
         }
 

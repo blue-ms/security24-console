@@ -40,6 +40,7 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 function clockOf(ts) { var d = new Date(ts * 1000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
 function hmOf(ts) { var d = new Date(ts * 1000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function dateOf(ts) { var d = new Date(ts * 1000); return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()); }
 function nowSrv() { return Math.floor(Date.now() / 1000) + serverOffset; }
 function isMine(c) { return !!(S && c && c.owner_kind === 'human' && c.owner_name === S.me.label); }
 function isNpc(c) { return !!(c && c.owner_kind === 'npc'); }
