@@ -2462,7 +2462,7 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
 
 /* ---------- 施解錠リスト（計画業務） ----------
    発報（案件）とは別の計画業務の台帳（ブルーの発案 2026-12-24。計画
-   システムの試案）。朝7時に、その日の「解錠時間＋施錠時間」のペアが
+   システムの試案）。朝6時に、その日の「解錠時間＋施錠時間」のペアが
    まとめて立つ。リストの送付は管制員全般の仕事（人間・NPCとも）で、
    送付されたら管轄待機所のNPC隊員が自律的に2回の出向（解錠／施錠）で
    処理する。解錠したら現場を離れてよく、施錠時刻にまた行く。発報対応
@@ -2470,8 +2470,8 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
 
 function ensure_lock_list(PDO $pdo, array $shift, int $now): void
 {
-    if ((int)date('H', $now) < 7) {
-        return; // 朝7時までは前日分の運用
+    if ((int)date('H', $now) < 6) {
+        return; // 朝6時までは前日分の運用（生成は6時、解錠は7時以降）
     }
     $today = date('Y-m-d', $now);
     if ((string)(meta_get($pdo, 'lock_list_date', '') ?? '') === $today) {
