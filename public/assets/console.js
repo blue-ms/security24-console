@@ -1041,8 +1041,15 @@ function renderAction(keepForm) {
             (c.has_notice ? '<p class="hint"><b>事前連絡</b>あり。受信確認後、異常有無で「誤報」を選び、概要を記録して処理完了すれば、出動なしで<b>誤報</b>として処理できます。</p>' : '');
     } else if (c.state === 'claimed') {
         if (c.type === 'set') {
-            /* 未セット案件は出動の対象ではない。警戒開始されれば自動で解消する */
-            html += '<p class="hint">警戒開始されれば自動で解消します。</p>';
+            /* 未セット案件は原則出動の対象ではないが、緊急連絡先への電話が
+               不通だった場合は出動できる（ブルーの指示 2026-12-24。NPCと同じ）。
+               それ以外は警戒開始されれば自動で解消する */
+            if (c.call_state === 'done' && String(c.call_outcome || '').indexOf('電話不通') === 0) {
+                html += '<p class="hint" style="margin-bottom:2px"><b>出動指令</b> — 周辺の待機所を近い順に表示。</p>' +
+                    stationDispatchHtml(c, mine);
+            } else {
+                html += '<p class="hint">警戒開始されれば自動で解消します。</p>';
+            }
         } else {
             html += '<p class="hint" style="margin-bottom:2px"><b>出動指令</b> — 周辺の待機所を近い順に表示。</p>' +
                 stationDispatchHtml(c, mine);
