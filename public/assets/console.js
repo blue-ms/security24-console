@@ -128,7 +128,7 @@ function stateLabel(st) {
     return { new: '未対応', claimed: '受信確認済み', dispatched: '出動中', arrived: '現着', searching: '検索中', reported: '報告済み', closed: '処理完了' }[st] || st;
 }
 function unitStatusLabel(st) {
-    return { standby: '待機中', keyout: '鍵出納中', enroute: '出動中', onscene: '現着', searching: '検索中', reported: '報告済み', returning: '帰投中', accident: '活動不可', offduty: '勤務終了' }[st] || st;
+    return { standby: '待機中', keyout: '鍵出納中', enroute: '出動中', onscene: '現着', searching: '検索中', reported: '報告済み', returning: '帰投中', accident: '活動不可', offduty: '勤務終了', dutyout: '施解錠出向' }[st] || st;
 }
 
 function api(data) {
@@ -248,7 +248,7 @@ function refresh() {
             if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
         }
         detectSpeechEvents();
-        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderReports(); renderLog(); renderMap();
+        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderLocks(); renderReports(); renderLog(); renderMap();
         renderCalls(); renderDispatchForm();
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();
@@ -431,6 +431,7 @@ function showSummary(sm) {
         kv('110番通報', sm.calls110 + '件') +
         kv('119番通報', sm.calls119 + '件') +
         kv('鍵の未返納', sm.key_loans_out + '件（貸出総数 ' + sm.key_loans_total + '件）') +
+        kv('施解錠の申し送り', '未完了 ' + (sm.lock_undone || 0) + '件（開いたまま ' + (sm.lock_open || 0) + '件）') +
         '</dl>';
     $('summary-overlay').hidden = false;
 }
@@ -496,6 +497,7 @@ var viewHints = {
     stations: '待機所・隊員を表示しています',
     ops: '管制員を表示しています',
     op: '管制員詳細を表示しています',
+    locks: '施解錠リストを表示しています',
     station: '待機所詳細を表示しています',
     case: '案件詳細を表示しています（記録閲覧用）'
 };
@@ -815,6 +817,33 @@ function renderOpDetail() {
     var back = $('op-back');
     if (back) back.addEventListener('click', function () { setView('ops'); });
 }
+
+/* ================= 施解錠リスト（計画業務） ================= */
+function renderLocks() {
+    var box = $('locks-list');
+    if (!box) return;
+    var list = (S && S.lock_duties) || [];
+    var open = 0, pending = 0;
+    list.forEach(function (d) { if (d.state === 'unlocked') open++; if (d.state === 'pending') pending++; });
+    $('locks-summary').textContent = list.length ? (list.length + '件（開いてる ' + open + '件／未送付 ' + pending + '件）') : '—';
+    var sendAll = $('locks-send-all');
+    if (sendAll) sendAll.disabled = pending === 0;
+    if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">本日の施解錠リストはありません。</p>'; return; }
+    var stateNames = { pending: '未送付', sent: '送付済み', unlocked: '開いてる', done: '施錠済み' };
+    var h = '<table class="ztable"><tr><th>解錠</th><th>施錠</th><th>物件</th><th>場所</th><th>状態</th><th>送付</th><th>解錠担当</th><th>施錠担当</th><th></th></tr>';
+    list.forEach(function (d) {
+        h += '<tr><td>' + hmOf(d.unlock_at) + '</td><td>' + hmOf(d.lock_at) + '</td><td>' + esc(d.prop_name) + '</td><td>' + esc(d.place) + '</td>' +
+            '<td>' + stateNames[d.state] + '</td><td>' + esc(d.sent_by || '—') + '</td>' +
+            '<td>' + esc(d.unlock_unit || '—') + '</td><td>' + esc(d.lock_unit || '—') + '</td>' +
+            '<td>' + (d.state === 'pending' ? '<button class="btn" data-send="' + d.id + '">送付</button>' : '') + '</td></tr>';
+    });
+    box.innerHTML = h + '</table>';
+    box.querySelectorAll('[data-send]').forEach(function (el) {
+        el.addEventListener('click', function () { act({ action: 'send_lock_duty', duty_id: el.getAttribute('data-send') }); });
+    });
+}
+var locksSendAllBtn = $('locks-send-all');
+if (locksSendAllBtn) locksSendAllBtn.addEventListener('click', function () { act({ action: 'send_lock_all' }); });
 
 function renderStations() {
     if (!S) return;

@@ -157,6 +157,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 $out['feed_reports'] = fetch_reports_feed($pdo, (int)$shift['id'], $now);
                 $out['calls'] = fetch_calls($pdo, (int)$shift['id'], (int)$user['id']);
                 $out['controllers'] = fetch_controllers($pdo, (int)$shift['id']);
+                $out['lock_duties'] = fetch_lock_duties($pdo, (int)$shift['id']);
                 $out['key_loans'] = fetch_key_loans($pdo, (int)$shift['id']);
             }
             json_out($out);
@@ -476,6 +477,24 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             $pdo->prepare("UPDATE cases SET state = 'closed', closed_at = ? WHERE id = ?")->execute([$now, $case['id']]);
             add_signal($pdo, $case, $label, '処理完了');
             officer_arm_on_close($pdo, $case);
+            json_out(['ok' => true]);
+        }
+        case 'send_lock_duty': {
+            $shift = active_shift($pdo);
+            if (!$shift) {
+                throw new RuntimeException('勤務がありません');
+            }
+            $pdo->prepare("UPDATE lock_duties SET state = 'sent', sent_by = ?, sent_at = ? WHERE id = ? AND shift_id = ? AND state = 'pending'")
+                ->execute([$label, $now, (int)($_POST['duty_id'] ?? 0), (int)$shift['id']]);
+            json_out(['ok' => true]);
+        }
+        case 'send_lock_all': {
+            $shift = active_shift($pdo);
+            if (!$shift) {
+                throw new RuntimeException('勤務がありません');
+            }
+            $pdo->prepare("UPDATE lock_duties SET state = 'sent', sent_by = ?, sent_at = ? WHERE shift_id = ? AND state = 'pending'")
+                ->execute([$label, $now, (int)$shift['id']]);
             json_out(['ok' => true]);
         }
     }

@@ -217,7 +217,7 @@ body {
 .console[data-view="detail"] { grid-template-columns: 330px minmax(0, 1fr) 350px; }
 .console[data-view="detail"] .panel-props { display: none; }
 /* 待機所・隊員ビュー：物件グリッドと同じ形で、待機所ごとの隊員情報を出す */
-.panel-stations, .panel-station-detail, .panel-case, .panel-ops, .panel-op-detail { display: none; }
+.panel-stations, .panel-station-detail, .panel-case, .panel-ops, .panel-op-detail, .panel-locks { display: none; }
 .console[data-view="stations"] { grid-template-columns: minmax(0, 1fr) 350px; }
 .console[data-view="stations"] .col-left { display: none; }
 .console[data-view="stations"] .panel-props, .console[data-view="stations"] .panel-zone, .console[data-view="stations"] .panel-map { display: none; }
@@ -233,6 +233,12 @@ body {
 .console[data-view="op"] .col-left { display: none; }
 .console[data-view="op"] .panel-props, .console[data-view="op"] .panel-zone, .console[data-view="op"] .panel-map, .console[data-view="op"] .panel-stations, .console[data-view="op"] .panel-station-detail, .console[data-view="op"] .panel-case, .console[data-view="op"] .panel-ops { display: none; }
 .console[data-view="op"] .panel-op-detail { display: block; }
+/* 施解錠ビュー：待機所ビューと同じ形で、計画業務のリストだけを出す */
+.console[data-view="locks"] { grid-template-columns: minmax(0, 1fr) 350px; }
+.console[data-view="locks"] .col-left { display: none; }
+.console[data-view="locks"] .panel-props, .console[data-view="locks"] .panel-zone, .console[data-view="locks"] .panel-map, .console[data-view="locks"] .panel-stations, .console[data-view="locks"] .panel-station-detail, .console[data-view="locks"] .panel-case, .console[data-view="locks"] .panel-ops, .console[data-view="locks"] .panel-op-detail { display: none; }
+.console[data-view="locks"] .panel-locks { display: block; }
+.panel-locks .panel-head .btn { margin-left: auto; }
 .kind-chip { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 2px; white-space: nowrap; }
 .kind-chip.jokin { background: var(--blue-bg); color: var(--blue); }
 .kind-chip.ouen { background: var(--green-bg); color: var(--green); }
@@ -263,6 +269,8 @@ body {
   .console[data-view="ops"] .col-right { grid-column: auto; }
   .console[data-view="op"] { grid-template-columns: minmax(0, 1fr); }
   .console[data-view="op"] .col-right { grid-column: auto; }
+  .console[data-view="locks"] { grid-template-columns: minmax(0, 1fr); }
+  .console[data-view="locks"] .col-right { grid-column: auto; }
   .console[data-view="station"] { grid-template-columns: minmax(0, 1fr); }
   .console[data-view="station"] .col-right { grid-column: auto; }
   .console[data-view="case"] { grid-template-columns: minmax(0, 1fr); }

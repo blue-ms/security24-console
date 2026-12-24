@@ -956,7 +956,7 @@ function unit_pos(array $u, int $now): array
         }
         return [$gpsPos[0], $gpsPos[1], max(0.0, min(1.0, $pg))];
     }
-    if (in_array($u['status'], ['enroute', 'returning'], true) && $u['move_start'] && $u['move_eta']) {
+    if (in_array($u['status'], ['enroute', 'returning', 'dutyout'], true) && $u['move_start'] && $u['move_eta']) {
         $p = ($now - (int)$u['move_start']) / max(1, (int)$u['move_eta']);
         $p = max(0.0, min(1.0, $p));
         $route = !empty($u['route_json']) ? (json_decode((string)$u['route_json'], true) ?: null) : null;
@@ -2119,6 +2119,11 @@ function advance_world(PDO $pdo, bool $force = false): void
             trigger_accident($pdo, $c);
         }
 
+        // 5.9) 施解錠リスト（計画業務）: 朝の生成、NPC管制員の送付、隊員の出向処理
+        ensure_lock_list($pdo, $shift, $now);
+        npc_send_lock_duties($pdo, $shift, $now);
+        run_lock_duties($pdo, $shift, $now);
+
         // 6) 隊員の移動・検索・報告の進行（絶対時刻ベース）
         $stmt = $pdo->prepare("SELECT * FROM units WHERE shift_id = ? AND status IN ('keyout','enroute','searching','returning','accident')");
         $stmt->execute([$shift['id']]);
@@ -2455,6 +2460,165 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
     return $stmt->fetchAll();
 }
 
+/* ---------- 施解錠リスト（計画業務） ----------
+   発報（案件）とは別の計画業務の台帳（ブルーの発案 2026-12-24。計画
+   システムの試案）。朝7時に、その日の「解錠時間＋施錠時間」のペアが
+   まとめて立つ。リストの送付は管制員全般の仕事（人間・NPCとも）で、
+   送付されたら管轄待機所のNPC隊員が自律的に2回の出向（解錠／施錠）で
+   処理する。解錠したら現場を離れてよく、施錠時刻にまた行く。発報対応
+   が優先で、待機中の隊員がいない時は出向が後ろへずれる */
+
+function ensure_lock_list(PDO $pdo, array $shift, int $now): void
+{
+    if ((int)date('H', $now) < 7) {
+        return; // 朝7時までは前日分の運用
+    }
+    $today = date('Y-m-d', $now);
+    if ((string)(meta_get($pdo, 'lock_list_date', '') ?? '') === $today) {
+        return;
+    }
+    meta_set($pdo, 'lock_list_date', $today);
+    $sid = (int)$shift['id'];
+    $stmt = $pdo->prepare('SELECT * FROM properties WHERE shift_id = ?');
+    $stmt->execute([$sid]);
+    $all = $stmt->fetchAll();
+    if (!$all) {
+        return;
+    }
+    shuffle($all);
+    $day0 = strtotime($today . ' 00:00:00');
+    $ins = $pdo->prepare('INSERT INTO lock_duties (shift_id, duty_date, property_id, prop_name, station_id, place, unlock_at, lock_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $add = function (array $p, string $place, int $unlockAt, int $lockAt) use ($ins, $sid, $today, $now) {
+        if ($lockAt <= $now) {
+            return; // ペア全体が過去のものは立てない
+        }
+        $ins->execute([$sid, $today, (int)$p['id'], (string)$p['name'], (int)$p['station_id'], $place, $unlockAt, $lockAt]);
+    };
+    // 入館・退館まわり: 解錠は朝、施錠はその物件の終了時刻（arm_close の時刻）
+    $entrances = ['玄関', '通用口', '裏口', '正面入口'];
+    foreach (array_slice($all, 0, 14) as $p) {
+        $unlock = $day0 + random_int(6 * 3600 + 1800, 9 * 3600 + 1800); // 6:30–9:30
+        $closeMin = !empty($p['arm_close']) ? (int)date('H', (int)$p['arm_close']) * 60 + (int)date('i', (int)$p['arm_close']) : 19 * 60;
+        $add($p, $entrances[array_rand($entrances)], $unlock, $day0 + $closeMin * 60);
+    }
+    // 日中の工事など: 設備系の部屋を日中に開け、数時間後に閉める
+    $rooms = ['MDF', 'EPS', 'PS', '機械室', '電気室'];
+    foreach (array_slice($all, 14, 5) as $p) {
+        $unlock = $day0 + random_int(9 * 3600, 15 * 3600);
+        $add($p, $rooms[array_rand($rooms)], $unlock, min($unlock + random_int(3600, 14400), $day0 + 19 * 3600 + 1800));
+    }
+}
+
+/* NPC管制員の送付: 解錠時刻の30分前あたりから順に送る（人間が先に送ることもできる） */
+function npc_send_lock_duties(PDO $pdo, array $shift, int $now): void
+{
+    $stmt = $pdo->prepare("SELECT * FROM lock_duties WHERE shift_id = ? AND state = 'pending'");
+    $stmt->execute([(int)$shift['id']]);
+    foreach ($stmt->fetchAll() as $d) {
+        $sendAt = (int)$d['unlock_at'] - 1800 + ((int)$d['id'] * 37) % 1200;
+        if ($now < $sendAt) {
+            continue;
+        }
+        $op = OTHER_OPS[(int)$d['id'] % count(OTHER_OPS)];
+        $pdo->prepare("UPDATE lock_duties SET state = 'sent', sent_by = ?, sent_at = ? WHERE id = ? AND state = 'pending'")
+            ->execute([$op['name'] . '（' . $op['id'] . '）', $now, (int)$d['id']]);
+    }
+}
+
+function start_lock_visit(PDO $pdo, array $duty, string $phase, int $now): void
+{
+    $stmt = $pdo->prepare("SELECT u.*, s.lat AS s_lat, s.lng AS s_lng FROM units u JOIN stations s ON s.id = u.station_id WHERE u.shift_id = ? AND u.station_id = ? AND u.kind = 'npc' AND u.status = 'standby' AND u.duty_id IS NULL ORDER BY u.slot LIMIT 1");
+    $stmt->execute([(int)$duty['shift_id'], (int)$duty['station_id']]);
+    $u = $stmt->fetch();
+    if (!$u) {
+        return; // 空き隊員がいない時は出向が後ろへずれる（発報対応が優先）
+    }
+    $propStmt = $pdo->prepare('SELECT * FROM properties WHERE id = ?');
+    $propStmt->execute([(int)$duty['property_id']]);
+    $prop = $propStmt->fetch();
+    if (!$prop) {
+        return;
+    }
+    $travel = max(60, (int)round(haversine_km((float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng']) * 120));
+    $work = scaled_sec(random_int(120, 300), world_speed($pdo));
+    $pdo->prepare("UPDATE units SET status = 'dutyout', duty_id = ?, duty_phase = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = ?, route_json = NULL, route_kind = 'line' WHERE id = ?")
+        ->execute([(int)$duty['id'], $phase, (float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng'], $now, $travel, $now + $travel + $work, (int)$u['id']]);
+    // 鍵のある物件は出向時に鍵を持ち出す（貸出記録。帰所時に返納される）
+    if ((int)($prop['has_key'] ?? 1) === 1) {
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM key_loans WHERE shift_id = ? AND property_id = ? AND unit_label = ? AND back_at IS NULL');
+        $chk->execute([(int)$duty['shift_id'], (int)$prop['id'], (string)$u['label']]);
+        if ((int)$chk->fetchColumn() === 0) {
+            $pdo->prepare('INSERT INTO key_loans (shift_id, station_id, property_id, key_label, borrower, unit_label, out_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                ->execute([(int)$duty['shift_id'], (int)$duty['station_id'], (int)$prop['id'], key_label_for($prop), (string)$u['label'], (string)$u['label'], $now]);
+        }
+    }
+}
+
+function run_lock_duties(PDO $pdo, array $shift, int $now): void
+{
+    $sid = (int)$shift['id'];
+    // 出向の開始: 解錠（送付済み・時刻到来）／施錠（解錠済み・時刻到来）
+    $stmt = $pdo->prepare("SELECT * FROM lock_duties WHERE shift_id = ? AND ((state = 'sent' AND unlock_at <= ?) OR (state = 'unlocked' AND lock_at <= ?)) ORDER BY unlock_at");
+    $stmt->execute([$sid, $now, $now]);
+    foreach ($stmt->fetchAll() as $d) {
+        $busy = $pdo->prepare('SELECT COUNT(*) FROM units WHERE duty_id = ?');
+        $busy->execute([(int)$d['id']]);
+        if ((int)$busy->fetchColumn() > 0) {
+            continue; // その物件に出向中の隊員がいる場合は重ねない
+        }
+        start_lock_visit($pdo, $d, $d['state'] === 'sent' ? 'unlock' : 'lock', $now);
+    }
+    // 出向の完了（現地作業の終了）→ 帰投へ
+    $stmt = $pdo->prepare("SELECT * FROM units WHERE shift_id = ? AND status = 'dutyout' AND search_end IS NOT NULL AND search_end <= ?");
+    $stmt->execute([$sid, $now]);
+    foreach ($stmt->fetchAll() as $u) {
+        $dStmt = $pdo->prepare('SELECT * FROM lock_duties WHERE id = ?');
+        $dStmt->execute([(int)$u['duty_id']]);
+        $d = $dStmt->fetch();
+        if ($d) {
+            if ($u['duty_phase'] === 'unlock') {
+                $pdo->prepare("UPDATE lock_duties SET state = 'unlocked', unlock_unit = ?, unlock_done_at = ? WHERE id = ?")
+                    ->execute([(string)$u['label'], $now, (int)$d['id']]);
+            } else {
+                $pdo->prepare("UPDATE lock_duties SET state = 'done', lock_unit = ?, lock_done_at = ? WHERE id = ?")
+                    ->execute([(string)$u['label'], $now, (int)$d['id']]);
+            }
+        }
+        $travel = max(60, (int)round(haversine_km((float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng']) * 120));
+        $pdo->prepare("UPDATE units SET status = 'returning', from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = NULL WHERE id = ?")
+            ->execute([(float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng'], $now, $travel, (int)$u['id']]);
+    }
+    // 施解錠出向からの帰着: 待機へ戻し、その物件の鍵を返納する
+    // （隊員の移動処理（手順6）より前に処理し、案件用の帰所処理と競合させない）
+    $stmt = $pdo->prepare("SELECT * FROM units WHERE shift_id = ? AND status = 'returning' AND duty_id IS NOT NULL AND move_start IS NOT NULL AND move_eta IS NOT NULL AND move_start + move_eta <= ?");
+    $stmt->execute([$sid, $now]);
+    foreach ($stmt->fetchAll() as $u) {
+        $dStmt = $pdo->prepare('SELECT property_id FROM lock_duties WHERE id = ?');
+        $dStmt->execute([(int)$u['duty_id']]);
+        $propId = $dStmt->fetchColumn();
+        $pdo->prepare("UPDATE units SET status = 'standby', duty_id = NULL, duty_phase = NULL, route_json = NULL, route_kind = NULL WHERE id = ?")
+            ->execute([(int)$u['id']]);
+        if ($propId !== false) {
+            $pdo->prepare('UPDATE key_loans SET back_at = ? WHERE shift_id = ? AND property_id = ? AND unit_label = ? AND back_at IS NULL')
+                ->execute([$now, $sid, (int)$propId, (string)$u['label']]);
+        }
+    }
+}
+
+function fetch_lock_duties(PDO $pdo, int $shiftId): array
+{
+    $today = date('Y-m-d');
+    $stmt = $pdo->prepare("SELECT * FROM lock_duties WHERE shift_id = ? AND (state != 'done' OR duty_date = ?) ORDER BY unlock_at, id");
+    $stmt->execute([$shiftId, $today]);
+    return array_map(fn($d) => [
+        'id' => (int)$d['id'], 'duty_date' => $d['duty_date'], 'prop_name' => $d['prop_name'], 'place' => $d['place'],
+        'unlock_at' => (int)$d['unlock_at'], 'lock_at' => (int)$d['lock_at'], 'state' => $d['state'],
+        'sent_by' => $d['sent_by'],
+        'unlock_unit' => $d['unlock_unit'], 'unlock_done_at' => $d['unlock_done_at'] ? (int)$d['unlock_done_at'] : null,
+        'lock_unit' => $d['lock_unit'], 'lock_done_at' => $d['lock_done_at'] ? (int)$d['lock_done_at'] : null,
+    ], $stmt->fetchAll());
+}
+
 function fetch_controllers(PDO $pdo, int $shiftId): array
 {
     // 管制員一覧（コンソールの管制員ビュー用）: ログイン中の人間管制員と
@@ -2737,6 +2901,8 @@ function shift_summary_data(PDO $pdo, array $shift): array
         'calls110' => (int)$q('SELECT COUNT(*) AS n FROM cases WHERE shift_id = ? AND called110 = 1')[0]['n'],
         'calls119' => (int)$q('SELECT COUNT(*) AS n FROM cases WHERE shift_id = ? AND called119 = 1')[0]['n'],
         'key_loans_out' => (int)$q('SELECT COUNT(*) AS n FROM key_loans WHERE shift_id = ? AND back_at IS NULL')[0]['n'],
+        'lock_open' => (int)$q("SELECT COUNT(*) AS n FROM lock_duties WHERE shift_id = ? AND state = 'unlocked'")[0]['n'],
+        'lock_undone' => (int)$q("SELECT COUNT(*) AS n FROM lock_duties WHERE shift_id = ? AND state IN ('pending','sent')")[0]['n'],
         'key_loans_total' => (int)$q('SELECT COUNT(*) AS n FROM key_loans WHERE shift_id = ?')[0]['n'],
     ];
 }

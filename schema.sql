@@ -82,9 +82,11 @@ CREATE TABLE IF NOT EXISTS units (
     slot        INT UNSIGNED NOT NULL,     -- 待機所内の番号
     kind        ENUM('npc','human') NOT NULL DEFAULT 'npc',
     user_id     INT UNSIGNED NULL,         -- human の場合の users.id
-    status      ENUM('standby','keyout','enroute','onscene','searching','reported','returning','accident','offduty')
+    status      ENUM('standby','keyout','enroute','onscene','searching','reported','returning','accident','offduty','dutyout')
                 NOT NULL DEFAULT 'standby',
     case_id     INT UNSIGNED NULL,
+    duty_id     INT UNSIGNED NULL,         -- 施解錠リスト処理中の場合の lock_duties.id
+    duty_phase  VARCHAR(8) NULL,           -- unlock / lock
     busy_until  INT UNSIGNED NULL,         -- 交通事故: 待機所への復帰予定時刻
     route_json  TEXT NULL,                 -- 現在の移動の経路座標 [[lat,lng],...]（道路ルート時のみ）
     route_kind  VARCHAR(8) NULL,           -- road / line
@@ -200,6 +202,29 @@ CREATE TABLE IF NOT EXISTS key_loans (
     back_at     INT UNSIGNED NULL,         -- NULL=貸出中
     PRIMARY KEY (id),
     KEY idx_shift_station (shift_id, station_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 施解錠リスト（計画業務）: 朝にまとめて立つ「解錠時間＋施錠時間」のペアの台帳
+CREATE TABLE IF NOT EXISTS lock_duties (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    shift_id       INT UNSIGNED NOT NULL,
+    duty_date      VARCHAR(10) NOT NULL,   -- 対象日 'Y-m-d'
+    property_id    INT UNSIGNED NOT NULL,
+    prop_name      VARCHAR(96) NOT NULL DEFAULT '',
+    station_id     INT UNSIGNED NOT NULL,  -- 管轄待機所（この待機所の隊員が処理する）
+    place          VARCHAR(32) NOT NULL DEFAULT '',  -- 玄関 / MDF / EPS など
+    unlock_at      INT UNSIGNED NOT NULL,
+    lock_at        INT UNSIGNED NOT NULL,
+    state          ENUM('pending','sent','unlocked','done') NOT NULL DEFAULT 'pending',
+    sent_by        VARCHAR(80) NULL,
+    sent_at        INT UNSIGNED NULL,
+    unlock_unit    VARCHAR(48) NULL,
+    unlock_done_at INT UNSIGNED NULL,
+    lock_unit      VARCHAR(48) NULL,
+    lock_done_at   INT UNSIGNED NULL,
+    PRIMARY KEY (id),
+    KEY idx_shift_date (shift_id, duty_date),
+    KEY idx_shift_state (shift_id, state)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 端末からの連絡（物資連絡・業務支援）
