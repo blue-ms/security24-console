@@ -165,6 +165,12 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
       <div class="panel-head">管制員一覧<span class="sub" id="ops-summary">—</span></div>
       <div class="panel-body"><div class="station-grid" id="ops-list"></div></div>
     </section>
+    <section class="panel panel-op-detail" aria-label="管制員詳細">
+      <div class="panel-head">管制員詳細<span class="sub" id="op-detail-sub">管制員を選択</span></div>
+      <div class="panel-body" id="op-detail">
+        <p class="hint" style="margin:0">管制員を選ぶと、その管制員の対応中と完了履歴が表示されます。</p>
+      </div>
+    </section>
     <section class="panel panel-station-detail" aria-label="待機所詳細">
       <div class="panel-head">待機所詳細<span class="sub" id="station-detail-sub">待機所を選択</span></div>
       <div class="panel-body" id="station-detail">

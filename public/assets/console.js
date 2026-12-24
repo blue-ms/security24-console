@@ -11,6 +11,7 @@ var tab = 'new';              // new | handling | done
 var handlingAll = true;       // 対応中タブの表示範囲（レガシー版の既定は全体）
 var selCase = null;           // 選択中案件ID（管制員自身の操作でのみ変わる）
 var selStation = null;        // 選択中待機所ID
+var selOp = null;             // 選択中管制員 {kind, label}
 var detail = null;            // 選択中案件の case_detail
 var detailCache = {};         // case_id -> case_detail（信号履歴・隊員報告の全体表示用に少しずつ取得）
 var cacheQueue = [];
@@ -247,7 +248,7 @@ function refresh() {
             if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
         }
         detectSpeechEvents();
-        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderReports(); renderLog(); renderMap();
+        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderReports(); renderLog(); renderMap();
         renderCalls(); renderDispatchForm();
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();
@@ -494,6 +495,7 @@ var viewHints = {
     map: '地図を表示しています',
     stations: '待機所・隊員を表示しています',
     ops: '管制員を表示しています',
+    op: '管制員詳細を表示しています',
     station: '待機所詳細を表示しています',
     case: '案件詳細を表示しています（記録閲覧用）'
 };
@@ -760,8 +762,9 @@ function renderOps() {
        （ブルーの指示。NPC管制員=常勤、人間管制員=応援） */
     box.innerHTML = list.map(function (c) {
         var mine = S.me && c.label === S.me.label;
+        var sel = selOp && selOp.kind === c.kind && selOp.label === c.label;
         var open = (S.cases || []).filter(function (a) { return a.state !== 'closed' && a.owner_kind === c.kind && a.owner_name === c.label; });
-        return '<div class="station-card ops-card">' +
+        return '<button type="button" class="station-card ops-card' + (sel ? ' sel' : '') + '" data-op-kind="' + c.kind + '" data-op-label="' + esc(c.label) + '">' +
             '<span class="r1"><span class="sname">' + esc(c.label) + '</span>' +
             '<span class="kind-chip ' + (c.kind === 'npc' ? 'jokin' : 'ouen') + '">' + (c.kind === 'npc' ? '常勤' : '応援') + '</span>' +
             (mine ? '<span class="hub-chip">自卓</span>' : '') + '</span>' +
@@ -770,8 +773,47 @@ function renderOps() {
             '<span>完了 ' + c.closed + '件</span></span>' +
             '<span class="oleds"><span class="olabel">案件</span>' + open.map(function (a) {
                 return '<span class="zled ' + (a.state === 'claimed' ? 'alm-other' : 'trb') + '" title="' + esc('受付 ' + a.reception_no + ' ' + a.prop_name + '（' + a.type_label + '）') + '"></span>';
-            }).join('') + '</span></div>';
+            }).join('') + '</span></button>';
     }).join('');
+    box.querySelectorAll('[data-op-kind]').forEach(function (el) {
+        el.addEventListener('click', function () {
+            selOp = { kind: el.getAttribute('data-op-kind'), label: el.getAttribute('data-op-label') };
+            renderOps(); renderOpDetail(); setView('op');
+        });
+    });
+}
+
+/* 管制員詳細（待機所詳細と同じ独立画面）: その管制員の対応中と完了履歴。
+   履歴の項目を選ぶと案件詳細（記録閲覧）へ進む */
+function renderOpDetail() {
+    var box = $('op-detail');
+    if (!box || !S || !selOp) return;
+    var mine = S.me && selOp.label === S.me.label;
+    $('op-detail-sub').textContent = selOp.label;
+    var own = (S.cases || []).filter(function (a) { return a.owner_kind === selOp.kind && a.owner_name === selOp.label; });
+    var open = own.filter(function (a) { return a.state !== 'closed'; });
+    var done = own.filter(function (a) { return a.state === 'closed'; });
+    /* 完了の総数はサーバー集計（管制員一覧の値）を正とする。手元の案件は
+       完了分が直近300件までのため、履歴リストの母数とは別に扱う */
+    var ctrl = (S.controllers || []).find(function (c) { return c.kind === selOp.kind && c.label === selOp.label; });
+    var doneTotal = ctrl ? ctrl.closed : done.length;
+    var item = function (c) {
+        return '<button class="hist-item" data-hist="' + c.id + '"><span class="r1"><span class="rt mono">' + hmOf(c.created_at) + '</span><span class="htitle">' + esc(c.prop_name) + '</span><span class="hstate">' + stateLabel(c.state) + '</span></span>' +
+            '<span class="hmeta">' + esc(c.type_label) + ' ／ 受付 ' + c.reception_no + '</span></button>';
+    };
+    box.innerHTML = '<div class="btnrow" style="margin-bottom:8px"><button class="btn" id="op-back">管制員一覧へ戻る</button></div>' +
+        '<div class="detail-title">' + esc(selOp.label) + '</div>' +
+        '<div class="detail-sub">' + (selOp.kind === 'npc' ? '常勤管制員' : '応援管制員') + (mine ? '（自卓）' : '') + ' ／ 担当中 ' + open.length + '件 ／ 完了 ' + doneTotal + '件</div>' +
+        '<div class="station-sec-head">対応中</div><div class="hist-list">' +
+        (open.map(item).join('') || '<p class="hint">対応中の案件はありません</p>') + '</div>' +
+        '<div class="station-sec-head">完了履歴</div><div class="hist-list">' +
+        (done.slice(0, 30).map(item).join('') || '<p class="hint">完了した案件はまだありません</p>') +
+        (done.length > 30 ? '<p class="hint">直近30件のみ表示</p>' : '') + '</div>';
+    box.querySelectorAll('[data-hist]').forEach(function (el) {
+        el.addEventListener('click', function () { openCaseRecord(parseInt(el.getAttribute('data-hist'), 10)); });
+    });
+    var back = $('op-back');
+    if (back) back.addEventListener('click', function () { setView('ops'); });
 }
 
 function renderStations() {
