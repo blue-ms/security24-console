@@ -2497,7 +2497,7 @@ function ensure_lock_list(PDO $pdo, array $shift, int $now): void
     // 入館・退館まわり: 解錠は朝、施錠はその物件の終了時刻（arm_close の時刻）
     $entrances = ['玄関', '通用口', '裏口', '正面入口'];
     foreach (array_slice($all, 0, 14) as $p) {
-        $unlock = $day0 + random_int(6 * 3600 + 1800, 9 * 3600 + 1800); // 6:30–9:30
+        $unlock = $day0 + random_int(7 * 3600, 9 * 3600 + 1800); // 7:00–9:30（リスト生成の7時より前にしない）
         $closeMin = !empty($p['arm_close']) ? (int)date('H', (int)$p['arm_close']) * 60 + (int)date('i', (int)$p['arm_close']) : 19 * 60;
         $add($p, $entrances[array_rand($entrances)], $unlock, $day0 + $closeMin * 60);
     }
