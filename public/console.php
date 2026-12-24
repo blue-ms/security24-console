@@ -163,7 +163,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     </section>
     <section class="panel panel-ops" aria-label="管制員一覧">
       <div class="panel-head">管制員一覧<span class="sub" id="ops-summary">—</span></div>
-      <div class="panel-body"><div id="ops-list"></div></div>
+      <div class="panel-body"><div class="station-grid" id="ops-list"></div></div>
     </section>
     <section class="panel panel-station-detail" aria-label="待機所詳細">
       <div class="panel-head">待機所詳細<span class="sub" id="station-detail-sub">待機所を選択</span></div>

@@ -756,26 +756,22 @@ function renderOps() {
     list.forEach(function (c) { if (c.kind === 'human') humans++; });
     $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名（ログイン中 ' + humans + '名）') : '—';
     if (!list.length) { box.innerHTML = '<div class="empty-note">管制員がいません</div>'; return; }
-    /* 常勤（NPC）と応援（人間）で分けて出す（ブルーの指示。隊員の
-       常勤／応援の区分と同じ） */
-    var card = function (c) {
+    /* 常勤／応援は順序やグループで分けず、各カードにタグで付ける
+       （ブルーの指示。NPC管制員=常勤、人間管制員=応援） */
+    box.innerHTML = list.map(function (c) {
         var mine = S.me && c.label === S.me.label;
         var open = (S.cases || []).filter(function (a) { return a.state !== 'closed' && a.owner_kind === c.kind && a.owner_name === c.label; });
         return '<div class="station-card ops-card">' +
-            '<span class="r1"><span class="sname">' + esc(c.label) + '</span>' + (mine ? '<span class="hub-chip">自卓</span>' : '') + '</span>' +
+            '<span class="r1"><span class="sname">' + esc(c.label) + '</span>' +
+            '<span class="kind-chip ' + (c.kind === 'npc' ? 'jokin' : 'ouen') + '">' + (c.kind === 'npc' ? '常勤' : '応援') + '</span>' +
+            (mine ? '<span class="hub-chip">自卓</span>' : '') + '</span>' +
             '<span class="meta">' +
             (c.open ? '<span class="lv-resp">担当中 ' + c.open + '件</span>' : '<span>担当中 0件</span>') +
             '<span>完了 ' + c.closed + '件</span></span>' +
             '<span class="oleds"><span class="olabel">案件</span>' + open.map(function (a) {
                 return '<span class="zled ' + (a.state === 'claimed' ? 'alm-other' : 'trb') + '" title="' + esc('受付 ' + a.reception_no + ' ' + a.prop_name + '（' + a.type_label + '）') + '"></span>';
             }).join('') + '</span></div>';
-    };
-    var npcs = list.filter(function (c) { return c.kind === 'npc'; });
-    var humans = list.filter(function (c) { return c.kind === 'human'; });
-    var h = '';
-    if (npcs.length) h += '<div class="ops-group-head">常勤管制員</div><div class="station-grid">' + npcs.map(card).join('') + '</div>';
-    if (humans.length) h += '<div class="ops-group-head">応援管制員</div><div class="station-grid">' + humans.map(card).join('') + '</div>';
-    box.innerHTML = h;
+    }).join('');
 }
 
 function renderStations() {
