@@ -745,6 +745,9 @@ function renderZone() {
 
 /* ================= 待機所・隊員 ================= */
 /* ================= 管制員一覧 ================= */
+/* 待機所カードと同じ形式で出す（ブルーの指示）: 1人1カード、担当中の
+   案件は待機所カードの隊員LEDと同じ並びで色ドットにする。担当の最大値
+   （キャパ）は表示しない */
 function renderOps() {
     var box = $('ops-list');
     if (!box) return;
@@ -752,16 +755,27 @@ function renderOps() {
     var humans = 0;
     list.forEach(function (c) { if (c.kind === 'human') humans++; });
     $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名（ログイン中 ' + humans + '名）') : '—';
-    if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">管制員がいません。</p>'; return; }
-    var h = '<table class="ztable"><tr><th>管制員</th><th>区分</th><th>担当中</th><th>完了</th></tr>';
-    list.forEach(function (c) {
+    if (!list.length) { box.innerHTML = '<div class="empty-note">管制員がいません</div>'; return; }
+    /* 常勤（NPC）と応援（人間）で分けて出す（ブルーの指示。隊員の
+       常勤／応援の区分と同じ） */
+    var card = function (c) {
         var mine = S.me && c.label === S.me.label;
-        h += '<tr><td>' + esc(c.label) + (mine ? '（自卓）' : '') + '</td>'
-            + '<td>' + (c.kind === 'npc' ? '常勤' : '管制員') + '</td>'
-            + '<td>' + c.open + (c.kind === 'npc' && c.cap ? ' / ' + c.cap : '') + '</td>'
-            + '<td>' + c.closed + '</td></tr>';
-    });
-    box.innerHTML = h + '</table>';
+        var open = (S.cases || []).filter(function (a) { return a.state !== 'closed' && a.owner_kind === c.kind && a.owner_name === c.label; });
+        return '<div class="station-card ops-card">' +
+            '<span class="r1"><span class="sname">' + esc(c.label) + '</span>' + (mine ? '<span class="hub-chip">自卓</span>' : '') + '</span>' +
+            '<span class="meta">' +
+            (c.open ? '<span class="lv-resp">担当中 ' + c.open + '件</span>' : '<span>担当中 0件</span>') +
+            '<span>完了 ' + c.closed + '件</span></span>' +
+            '<span class="oleds"><span class="olabel">案件</span>' + open.map(function (a) {
+                return '<span class="zled ' + (a.state === 'claimed' ? 'alm-other' : 'trb') + '" title="' + esc('受付 ' + a.reception_no + ' ' + a.prop_name + '（' + a.type_label + '）') + '"></span>';
+            }).join('') + '</span></div>';
+    };
+    var npcs = list.filter(function (c) { return c.kind === 'npc'; });
+    var humans = list.filter(function (c) { return c.kind === 'human'; });
+    var h = '';
+    if (npcs.length) h += '<div class="ops-group-head">常勤管制員</div><div class="station-grid">' + npcs.map(card).join('') + '</div>';
+    if (humans.length) h += '<div class="ops-group-head">応援管制員</div><div class="station-grid">' + humans.map(card).join('') + '</div>';
+    box.innerHTML = h;
 }
 
 function renderStations() {

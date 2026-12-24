@@ -227,6 +227,10 @@ body {
 .console[data-view="ops"] .col-left { display: none; }
 .console[data-view="ops"] .panel-props, .console[data-view="ops"] .panel-zone, .console[data-view="ops"] .panel-map, .console[data-view="ops"] .panel-stations, .console[data-view="ops"] .panel-station-detail, .console[data-view="ops"] .panel-case { display: none; }
 .console[data-view="ops"] .panel-ops { display: block; }
+.console[data-view="ops"] .station-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.panel-ops .station-card { cursor: default; }
+.ops-group-head { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin: 10px 0 6px; }
+.ops-group-head:first-child { margin-top: 0; }
 .console[data-view="stations"] .station-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 /* 待機所詳細は独立した画面で出す（一覧で選ぶと遷移する。ブルーの指示） */
 .console[data-view="station"] { grid-template-columns: minmax(0, 1fr) 350px; }
