@@ -247,7 +247,7 @@ function refresh() {
             if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
         }
         detectSpeechEvents();
-        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderReports(); renderLog(); renderMap();
+        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderReports(); renderLog(); renderMap();
         renderCalls(); renderDispatchForm();
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();
@@ -493,6 +493,7 @@ var viewHints = {
     detail: '物件詳細を表示しています',
     map: '地図を表示しています',
     stations: '待機所・隊員を表示しています',
+    ops: '管制員を表示しています',
     station: '待機所詳細を表示しています',
     case: '案件詳細を表示しています（記録閲覧用）'
 };
@@ -743,6 +744,26 @@ function renderZone() {
 }
 
 /* ================= 待機所・隊員 ================= */
+/* ================= 管制員一覧 ================= */
+function renderOps() {
+    var box = $('ops-list');
+    if (!box) return;
+    var list = (S && S.controllers) || [];
+    var humans = 0;
+    list.forEach(function (c) { if (c.kind === 'human') humans++; });
+    $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名（ログイン中 ' + humans + '名）') : '—';
+    if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">管制員がいません。</p>'; return; }
+    var h = '<table class="ztable"><tr><th>管制員</th><th>区分</th><th>担当中</th><th>完了</th></tr>';
+    list.forEach(function (c) {
+        var mine = S.me && c.label === S.me.label;
+        h += '<tr><td>' + esc(c.label) + (mine ? '（自卓）' : '') + '</td>'
+            + '<td>' + (c.kind === 'npc' ? '常勤' : '管制員') + '</td>'
+            + '<td>' + c.open + (c.kind === 'npc' && c.cap ? ' / ' + c.cap : '') + '</td>'
+            + '<td>' + c.closed + '</td></tr>';
+    });
+    box.innerHTML = h + '</table>';
+}
+
 function renderStations() {
     if (!S) return;
     var persp = effPersp();

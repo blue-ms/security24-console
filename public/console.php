@@ -82,6 +82,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     <button class="view-btn" id="view-detail" aria-pressed="false">物件詳細</button>
     <button class="view-btn" id="view-map" aria-pressed="false">地図</button>
     <button class="view-btn" id="view-stations" aria-pressed="false">待機所・隊員</button>
+    <button class="view-btn" id="view-ops" aria-pressed="false">管制員</button>
   </div>
   <div class="prop-filter" role="group" aria-label="物件の地域絞り込み">
     <label for="area-filter">物件絞込</label>
@@ -159,6 +160,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     <section class="panel panel-stations" aria-label="待機所一覧">
       <div class="panel-head">待機所・隊員一覧<span class="sub" id="station-summary">—</span></div>
       <div class="panel-body"><div class="station-grid" id="station-grid"></div></div>
+    </section>
+    <section class="panel panel-ops" aria-label="管制員一覧">
+      <div class="panel-head">管制員一覧<span class="sub" id="ops-summary">—</span></div>
+      <div class="panel-body"><div id="ops-list"></div></div>
     </section>
     <section class="panel panel-station-detail" aria-label="待機所詳細">
       <div class="panel-head">待機所詳細<span class="sub" id="station-detail-sub">待機所を選択</span></div>

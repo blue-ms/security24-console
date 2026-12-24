@@ -217,11 +217,16 @@ body {
 .console[data-view="detail"] { grid-template-columns: 330px minmax(0, 1fr) 350px; }
 .console[data-view="detail"] .panel-props { display: none; }
 /* 待機所・隊員ビュー：物件グリッドと同じ形で、待機所ごとの隊員情報を出す */
-.panel-stations, .panel-station-detail, .panel-case { display: none; }
+.panel-stations, .panel-station-detail, .panel-case, .panel-ops { display: none; }
 .console[data-view="stations"] { grid-template-columns: minmax(0, 1fr) 350px; }
 .console[data-view="stations"] .col-left { display: none; }
 .console[data-view="stations"] .panel-props, .console[data-view="stations"] .panel-zone, .console[data-view="stations"] .panel-map { display: none; }
 .console[data-view="stations"] .panel-stations { display: block; }
+/* 管制員ビュー：待機所ビューと同じ形で、管制員の一覧だけを出す */
+.console[data-view="ops"] { grid-template-columns: minmax(0, 1fr) 350px; }
+.console[data-view="ops"] .col-left { display: none; }
+.console[data-view="ops"] .panel-props, .console[data-view="ops"] .panel-zone, .console[data-view="ops"] .panel-map, .console[data-view="ops"] .panel-stations, .console[data-view="ops"] .panel-station-detail, .console[data-view="ops"] .panel-case { display: none; }
+.console[data-view="ops"] .panel-ops { display: block; }
 .console[data-view="stations"] .station-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 /* 待機所詳細は独立した画面で出す（一覧で選ぶと遷移する。ブルーの指示） */
 .console[data-view="station"] { grid-template-columns: minmax(0, 1fr) 350px; }
@@ -245,6 +250,8 @@ body {
   .console[data-view="detail"] { grid-template-columns: 300px minmax(0, 1fr); }
   .console[data-view="stations"] { grid-template-columns: minmax(0, 1fr); }
   .console[data-view="stations"] .col-right { grid-column: auto; }
+  .console[data-view="ops"] { grid-template-columns: minmax(0, 1fr); }
+  .console[data-view="ops"] .col-right { grid-column: auto; }
   .console[data-view="station"] { grid-template-columns: minmax(0, 1fr); }
   .console[data-view="station"] .col-right { grid-column: auto; }
   .console[data-view="case"] { grid-template-columns: minmax(0, 1fr); }

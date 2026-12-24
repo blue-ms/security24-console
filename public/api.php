@@ -156,6 +156,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 $out['feed_signals'] = fetch_signals_feed($pdo, (int)$shift['id']);
                 $out['feed_reports'] = fetch_reports_feed($pdo, (int)$shift['id'], $now);
                 $out['calls'] = fetch_calls($pdo, (int)$shift['id'], (int)$user['id']);
+                $out['controllers'] = fetch_controllers($pdo, (int)$shift['id']);
                 $out['key_loans'] = fetch_key_loans($pdo, (int)$shift['id']);
             }
             json_out($out);

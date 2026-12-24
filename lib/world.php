@@ -315,7 +315,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
 
         // 隊員: 待機所ごとに最低2名、物件の多いエリアは2〜3名（常勤隊員=NPC）。
         // 最低2名はブルーの指示（2026-12-24）: 1名だけの待機所では、その隊が
-        // 出払うと管内が空になり、遠方からの応援指令（盛岡の悲劇）を招くため
+        // 出払うと管内が空になり、遠方からの応援指令（宮古の悲劇）を招くため
         $insU = $pdo->prepare('INSERT INTO units (shift_id, station_id, label, slot, kind, status, to_lat, to_lng) VALUES (?, ?, ?, ?, \'npc\', \'standby\', ?, ?)');
         foreach ($stationByArea as $area => $stationId) {
             $n = $propCountByArea[$area] ?? 0;
@@ -2369,6 +2369,33 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
     $stmt = $pdo->prepare('(' . $openSql . ') UNION ALL (' . $closedSql . ') ORDER BY id DESC');
     $stmt->execute(array_merge($args, $args));
     return $stmt->fetchAll();
+}
+
+function fetch_controllers(PDO $pdo, int $shiftId): array
+{
+    // 管制員一覧（コンソールの管制員ビュー用）: ログイン中の人間管制員と
+    // NPC管制員（OTHER_OPS）について、担当中（未完了）と完了の件数を返す。
+    // 並びは人間→NPC（OTHER_OPS の定義順）。表示は事実のみ
+    $out = [];
+    $openH = $pdo->prepare("SELECT COUNT(*) FROM cases WHERE shift_id = ? AND owner_kind = 'human' AND owner_user_id = ? AND state != 'closed'");
+    $closedH = $pdo->prepare("SELECT COUNT(*) FROM cases WHERE shift_id = ? AND owner_kind = 'human' AND owner_user_id = ? AND state = 'closed'");
+    $users = $pdo->query("SELECT * FROM users WHERE role = 'controller' ORDER BY id")->fetchAll();
+    foreach ($users as $u) {
+        $openH->execute([$shiftId, (int)$u['id']]);
+        $closedH->execute([$shiftId, (int)$u['id']]);
+        $out[] = ['label' => controller_label($u), 'kind' => 'human', 'cap' => null,
+                  'open' => (int)$openH->fetchColumn(), 'closed' => (int)$closedH->fetchColumn()];
+    }
+    $openN = $pdo->prepare("SELECT COUNT(*) FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND owner_name = ? AND state != 'closed'");
+    $closedN = $pdo->prepare("SELECT COUNT(*) FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND owner_name = ? AND state = 'closed'");
+    foreach (OTHER_OPS as $op) {
+        $label = $op['name'] . '（' . $op['id'] . '）';
+        $openN->execute([$shiftId, $label]);
+        $closedN->execute([$shiftId, $label]);
+        $out[] = ['label' => $label, 'kind' => 'npc', 'cap' => (int)$op['cap'],
+                  'open' => (int)$openN->fetchColumn(), 'closed' => (int)$closedN->fetchColumn()];
+    }
+    return $out;
 }
 
 function fetch_units(PDO $pdo, int $shiftId, int $now): array
