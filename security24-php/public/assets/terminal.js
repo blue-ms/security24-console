@@ -148,6 +148,16 @@ function updateSound() {
     if (ringing) startAlarmSound(); else stopAlarmSound();
 }
 
+/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする（ブルーの指摘）。
+   再描画の前後で対象要素の scrollTop を保持する */
+function keepScroll(sel, fn) {
+    var el = document.querySelector(sel);
+    var top = el ? el.scrollTop : 0;
+    fn();
+    var el2 = document.querySelector(sel);
+    if (el && el2) el2.scrollTop = top;
+}
+
 /* ================= 状態取得 ================= */
 /* 通信失敗はステータスバーに事実として出す（以前は無言で固まっていた） */
 function noteCommError() {

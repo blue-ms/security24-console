@@ -220,6 +220,18 @@ function ringTick() {
 }
 setInterval(ringTick, 1600);
 
+/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする（ブルーの指摘）。
+   再描画の前後で対象要素の scrollTop を保持する。mode 'prepend' は先頭に増える一覧用で、
+   スクロール中は増えた高さ分を足して、同じ内容を見続けられるようにする */
+function keepScroll(sel, fn, mode) {
+    var el = document.querySelector(sel);
+    var top = el ? el.scrollTop : 0;
+    var h = el ? el.scrollHeight : 0;
+    fn();
+    var el2 = document.querySelector(sel);
+    if (el && el2) el2.scrollTop = (mode === 'prepend' && top > 0) ? Math.max(0, top + (el2.scrollHeight - h)) : top;
+}
+
 /* ================= 状態取得 ================= */
 /* 通信の成否は「回線」LEDに事実として出す（成功=緑、失敗=赤）。
    以前は失敗しても無言で固まり、画面が止まった理由が分からなかった。 */
@@ -249,7 +261,7 @@ function refresh() {
             if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
         }
         detectSpeechEvents();
-        renderHeader(); renderAlarms(); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderLocks(); renderReports(); renderLog(); renderMap();
+        renderHeader(); keepScroll('#alarm-list', renderAlarms, 'prepend'); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderLocks(); keepScroll('#report-feed', renderReports, 'prepend'); keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append'); renderMap();
         renderCalls(); renderDispatchForm();
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();
@@ -295,9 +307,9 @@ function loadDetail(id, keepForm) {
     api({ action: 'case_detail', case_id: id }).then(function (r) {
         if (!r.ok) return;
         detailCache[id] = r.case;
-        if (selCase !== id) { renderLog(); renderReports(); return; }
+        if (selCase !== id) { keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append'); keepScroll('#report-feed', renderReports, 'prepend'); return; }
         detail = r.case;
-        renderAction(keepForm); renderZone(); renderLog();
+        renderAction(keepForm); renderZone(); keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append');
     });
 }
 /* 信号履歴（全体）と隊員報告（全体）は、サーバーに全体取得APIが無いため、
@@ -313,7 +325,7 @@ function pumpDetailCache() {
         var id = cacheQueue.shift();
         if (!id) return;
         api({ action: 'case_detail', case_id: id }).then(function (r) {
-            if (r.ok) { detailCache[id] = r.case; renderLog(); renderReports(); if (selCase === id) { detail = r.case; renderAction(true); renderZone(); } }
+            if (r.ok) { detailCache[id] = r.case; keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append'); keepScroll('#report-feed', renderReports, 'prepend'); if (selCase === id) { detail = r.case; renderAction(true); renderZone(); } }
             next();
         });
     };

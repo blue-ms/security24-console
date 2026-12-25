@@ -57,10 +57,10 @@ function render() {
     /* 入力欄にフォーカスがある間は、その画面の再描画を止める（ブルーの指摘:
        3秒ポーリングの再描画で入力欄が作り直され、モバイルのキーボードが引っ込んでしまうため。
        下書き自体は保持されるが、フォーカスとキーボードは守れないので描画ごと止める） */
-    if (view === 'case') { if (!viewHasEditableFocus('view-case')) renderCase(); }
-    if (view === 'map') { renderMap(); renderUnits(); }
+    if (view === 'case') { if (!viewHasEditableFocus('view-case')) keepScroll('#view-case .siglog', renderCase); }
+    if (view === 'map') { renderMap(); keepScroll('#units-list', renderUnits); }
     if (view === 'position') renderGps();
-    if (view === 'history') renderHistory();
+    if (view === 'history') keepScroll('#hist', renderHistory);
     // シート内の入力欄にフォーカスがある間は、ポーリング再描画で入力を消さない
     if (currentSheet && !sheetHasFocus()) renderSheet();
 }
