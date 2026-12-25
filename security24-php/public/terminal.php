@@ -176,6 +176,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 <script>window.S24_POOLS = <?= json_encode($pools, JSON_UNESCAPED_UNICODE) ?>;</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="assets/terminal.js"></script>
+<script src="assets/terminal-views.js"></script>
+<script src="assets/terminal-map.js"></script>
+<script src="assets/terminal-ui.js"></script>
 <script>
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
 </script>
