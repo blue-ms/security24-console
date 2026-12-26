@@ -241,6 +241,29 @@ function schedule_unit_return(PDO $pdo, array $unit): void
     meta_set($pdo, $key, (string)$at);
 }
 
+/* 110番通報後の警察対応の予定を立てる（現場報告時の隊員通報と、管制員の
+   110操作で呼ぶ）。通報後は警察官の到着を待って合流し、共同対応が終わる
+   まで隊員は帰投しない（ブルーの指示 2026-12-26）。予定は world_meta の
+   pol_<案件ID> に「到着予定|対応終了予定|段階（0=到着待ち 1=対応中）」で
+   保持し、手順7.7が進める。到着まで3〜8分、対応5〜15分（どちらも速度換算） */
+function schedule_police_response(PDO $pdo, array $case, int $now): void
+{
+    $key = 'pol_' . (int)$case['id'];
+    if (meta_get($pdo, $key, '')) {
+        return; // 既に予定済み
+    }
+    $spd = world_speed($pdo);
+    $arrive = $now + scaled_sec(random_int(180, 480), $spd);
+    $done = $arrive + scaled_sec(random_int(300, 900), $spd);
+    meta_set($pdo, $key, $arrive . '|' . $done . '|0');
+}
+
+/* その案件で警察対応がまだ終わっていないか */
+function police_pending(PDO $pdo, int $caseId): bool
+{
+    return (bool)meta_get($pdo, 'pol_' . $caseId, '');
+}
+
 /* 鍵の出納の予定を立てる（メッセージ確認が済んだ時点で呼ぶ）。
    出納は確認と同時ではない（ブルーの指摘）: 確認の後、出納までのラグ
    （20〜50秒を速度で割った実効秒数）があってから tick が実際に出納する。
@@ -959,6 +982,8 @@ function npc_make_report(PDO $pdo, array $case, array $unit): void
     if ($call === '110' && !(int)$case['called110']) {
         $pdo->prepare("UPDATE cases SET called110 = 1, called110_by = ? WHERE id = ?")->execute([$unit['label'] . '（現場から）', $case['id']]);
         add_signal($pdo, $case, $unit['label'], '110番通報 ― ' . $unit['label'] . '（現場から）');
+        // 通報後は警察官と合流して対応し、終わってから帰投する
+        schedule_police_response($pdo, $case, $now);
     }
     if ($call === '119' && !(int)$case['called119']) {
         $pdo->prepare("UPDATE cases SET called119 = 1, called119_by = ? WHERE id = ?")->execute([$unit['label'] . '（現場から）', $case['id']]);

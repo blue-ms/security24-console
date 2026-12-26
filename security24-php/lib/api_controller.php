@@ -319,6 +319,14 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             $num = $action === 'call110' ? '110' : '119';
             $pdo->prepare("UPDATE cases SET called{$num} = 1, called{$num}_by = ? WHERE id = ?")->execute([$label, $case['id']]);
             add_signal($pdo, $case, $label, $num . '番通報 ― ' . $label);
+            if ($num === '110' && !empty($case['unit_id'])) {
+                // 現場の隊員が報告済みで待機している案件は、通報後に警察官と
+                // 合流して対応し、終わってから帰投する流れに乗せる
+                $uu = get_unit($pdo, (int)$case['unit_id']);
+                if ($uu && $uu['status'] === 'reported') {
+                    schedule_police_response($pdo, $case, $now);
+                }
+            }
             json_out(['ok' => true]);
         }
         case 'save_record': {
@@ -347,7 +355,9 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             if (!empty($case['report_json']) && empty($case['report_approved_at'])) {
                 throw new RuntimeException('現場報告が未承認です。先に承認してください');
             }
-            if (!empty($case['unit_id'])) {
+            if (!empty($case['unit_id']) && !police_pending($pdo, (int)$case['id'])) {
+                // 110番通報済みで警察対応が終わっていない案件は、処理完了しても
+                // 隊員は帰投させない（帰投は手順7.7が対応終了時に進める）
                 $uu = get_unit($pdo, (int)($case['unit_id']));
                 if ($uu && $uu['status'] === 'reported' && $uu['kind'] === 'npc') {
                     // 報告済みのNPC隊員は、処理完了で強制帰投させず、隊員が
