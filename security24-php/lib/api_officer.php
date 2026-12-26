@@ -329,6 +329,8 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             $pdo->prepare("UPDATE cases SET called{$num} = 1, called{$num}_by = ? WHERE id = ?")
                 ->execute([$unit['label'] . '（端末から）', $case['id']]);
             add_signal($pdo, $case, $unit['label'], $num . '番通報 ― ' . $unit['label'] . '（端末から）');
+            // 通報後は到着した隊と合流して対応し、終わってから帰投する
+            schedule_emergency_response($pdo, $case, $now, $num);
             json_out(['ok' => true]);
         }
         case 'submit_report': {
@@ -395,12 +397,13 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             if ($call === '110' && !(int)$case['called110']) {
                 $pdo->prepare('UPDATE cases SET called110 = 1, called110_by = ? WHERE id = ?')->execute([$unit['label'] . '（現場から）', $case['id']]);
                 add_signal($pdo, $case, $unit['label'], '110番通報 ― ' . $unit['label'] . '（現場から）');
-                // 通報後は警察官と合流して対応し、終わってから帰投する
-                schedule_police_response($pdo, $case, $now);
+                // 通報後は到着した隊と合流して対応し、終わってから帰投する
+                schedule_emergency_response($pdo, $case, $now, '110');
             }
             if ($call === '119' && !(int)$case['called119']) {
                 $pdo->prepare('UPDATE cases SET called119 = 1, called119_by = ? WHERE id = ?')->execute([$unit['label'] . '（現場から）', $case['id']]);
                 add_signal($pdo, $case, $unit['label'], '119番通報 ― ' . $unit['label'] . '（現場から）');
+                schedule_emergency_response($pdo, $case, $now, '119');
             }
             json_out(['ok' => true]);
         }
@@ -411,8 +414,8 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             if (empty($case['report_approved_at'])) {
                 throw new RuntimeException('現場報告が未承認です。管制員の承認を待ってください');
             }
-            if (police_pending($pdo, (int)$case['id'])) {
-                throw new RuntimeException('警察対応が終わるまで帰投できません');
+            if (emergency_pending($pdo, (int)$case['id'])) {
+                throw new RuntimeException('緊急隊の対応が終わるまで帰投できません');
             }
             send_unit_returning($pdo, $case, $unit['label'], '帰投 ― ' . $unit['label']);
             json_out(['ok' => true]);
@@ -421,8 +424,8 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             if (!$case || $case['type'] !== 'patrol' || $case['state'] !== 'reported') {
                 throw new RuntimeException('帰投できる状態ではありません');
             }
-            if (police_pending($pdo, (int)$case['id'])) {
-                throw new RuntimeException('警察対応が終わるまで帰投できません');
+            if (emergency_pending($pdo, (int)$case['id'])) {
+                throw new RuntimeException('緊急隊の対応が終わるまで帰投できません');
             }
             $rep = case_report($case);
             send_unit_returning($pdo, $case, $unit['label'], '帰投 ― ' . $unit['label']);

@@ -241,25 +241,32 @@ function schedule_unit_return(PDO $pdo, array $unit): void
     meta_set($pdo, $key, (string)$at);
 }
 
-/* 110番通報後の警察対応の予定を立てる（現場報告時の隊員通報と、管制員の
-   110操作で呼ぶ）。通報後は警察官の到着を待って合流し、共同対応が終わる
-   まで隊員は帰投しない（ブルーの指示 2026-12-26）。予定は world_meta の
-   pol_<案件ID> に「到着予定|対応終了予定|段階（0=到着待ち 1=対応中）」で
-   保持し、手順7.7が進める。到着まで3〜8分、対応5〜15分（どちらも速度換算） */
-function schedule_police_response(PDO $pdo, array $case, int $now): void
+/* 通報後の緊急隊対応の予定を立てる（現場報告時の隊員通報、管制員の通報
+   操作、端末の通報ボタンで呼ぶ）。通報後は到着を待って合流し、共同対応が
+   終わるまで隊員は帰投しない（ブルーの指示 2026-12-26: 110に続き119も）。
+   予定は world_meta の pol_<案件ID> に「到着予定|対応終了予定|段階
+   （0=到着待ち 1=対応中）|隊の呼び名|対応の呼び名」で保持し、手順7.7が
+   進める。到着まで3〜8分、対応5〜15分（どちらも速度換算）。
+   119の相手は火災警報なら消防隊、それ以外（倒れた人など）は救急隊 */
+function schedule_emergency_response(PDO $pdo, array $case, int $now, string $num): void
 {
     $key = 'pol_' . (int)$case['id'];
     if (meta_get($pdo, $key, '')) {
-        return; // 既に予定済み
+        return; // 既に予定済み（110と119の両方が立った場合は先勝ち）
+    }
+    if ($num === '119') {
+        [$crew, $service] = (($case['type_label'] ?? '') === '火災警報') ? ['消防隊', '消防'] : ['救急隊', '救急'];
+    } else {
+        [$crew, $service] = ['警察官', '警察'];
     }
     $spd = world_speed($pdo);
     $arrive = $now + scaled_sec(random_int(180, 480), $spd);
     $done = $arrive + scaled_sec(random_int(300, 900), $spd);
-    meta_set($pdo, $key, $arrive . '|' . $done . '|0');
+    meta_set($pdo, $key, $arrive . '|' . $done . '|0|' . $crew . '|' . $service);
 }
 
-/* その案件で警察対応がまだ終わっていないか */
-function police_pending(PDO $pdo, int $caseId): bool
+/* その案件で緊急隊の対応がまだ終わっていないか */
+function emergency_pending(PDO $pdo, int $caseId): bool
 {
     return (bool)meta_get($pdo, 'pol_' . $caseId, '');
 }
@@ -982,12 +989,13 @@ function npc_make_report(PDO $pdo, array $case, array $unit): void
     if ($call === '110' && !(int)$case['called110']) {
         $pdo->prepare("UPDATE cases SET called110 = 1, called110_by = ? WHERE id = ?")->execute([$unit['label'] . '（現場から）', $case['id']]);
         add_signal($pdo, $case, $unit['label'], '110番通報 ― ' . $unit['label'] . '（現場から）');
-        // 通報後は警察官と合流して対応し、終わってから帰投する
-        schedule_police_response($pdo, $case, $now);
+        // 通報後は到着した隊と合流して対応し、終わってから帰投する
+        schedule_emergency_response($pdo, $case, $now, '110');
     }
     if ($call === '119' && !(int)$case['called119']) {
         $pdo->prepare("UPDATE cases SET called119 = 1, called119_by = ? WHERE id = ?")->execute([$unit['label'] . '（現場から）', $case['id']]);
         add_signal($pdo, $case, $unit['label'], '119番通報 ― ' . $unit['label'] . '（現場から）');
+        schedule_emergency_response($pdo, $case, $now, '119');
     }
     // 報告送信後の入電は必須（ブルーの指示）。報告そのものはシステム通知が原則で、
     // 電話は確認依頼のみ。概要を言うかどうかは隊員の気分次第（push_officer_call 側で抽選）

@@ -1357,8 +1357,8 @@ function advance_step_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
             // 処理完了とは切り離す。人間隊員は端末の帰投ボタンを待て
             // ない（案件が閉じると押せなくなる）ため、その場で隊員名義
             $uu = get_unit($pdo, (int)($c['unit_id']));
-            if ($uu && $uu['status'] === 'reported' && !police_pending($pdo, $cid)) {
-                // 110番通報済みの案件は、警察対応が終わるまで帰投させない
+            if ($uu && $uu['status'] === 'reported' && !emergency_pending($pdo, $cid)) {
+                // 通報済みの案件は、緊急隊の対応が終わるまで帰投させない
                 // （帰投の予定は手順7.7が対応終了時に立てる）
                 if ($uu['kind'] === 'npc') {
                     schedule_unit_return($pdo, $uu);
@@ -1386,7 +1386,7 @@ function advance_step_7_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg
             continue;
         }
         $uu = get_unit($pdo, (int)($c['unit_id']));
-        if ($uu && $uu['kind'] === 'npc' && $uu['status'] === 'reported' && !police_pending($pdo, (int)$cid)) {
+        if ($uu && $uu['kind'] === 'npc' && $uu['status'] === 'reported' && !emergency_pending($pdo, (int)$cid)) {
             schedule_unit_return($pdo, $uu);
         }
     }
@@ -1421,13 +1421,14 @@ function advance_step_7_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg
 
 function advance_step_7_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg, int $dt): void
 {
-    // 7.7) 110番通報後の警察対応（ブルーの指示 2026-12-26）: 通報した隊員は
-    //      警察官の到着を待って合流し、共同対応が終わってから帰投する。
-    //      到着予定が来たら合流の信号、対応終了予定が来たら終了の信号を
-    //      残し、承認済みの案件はここで初めて帰投へ進める（NPC隊員は
-    //      通常のラグ付き予定、人間隊員でNPC管制員の案件は案件が閉じて
-    //      端末のボタンを押せないため、その場で隊員名義の帰投にする。
-    //      人間管制員の案件の人間隊員は、対応終了後に自分のボタンで帰投する）
+    // 7.7) 通報後の緊急隊対応（ブルーの指示 2026-12-26: 110に続き119も）:
+    //      通報した隊員は、到着した隊（警察官／消防隊／救急隊）と合流し、
+    //      共同対応が終わってから帰投する。到着予定が来たら合流の信号、
+    //      対応終了予定が来たら終了の信号を残し、承認済みの案件はここで
+    //      初めて帰投へ進める（NPC隊員は通常のラグ付き予定、人間隊員で
+    //      NPC管制員の案件や既に閉じた案件は端末のボタンを押せないため、
+    //      その場で隊員名義の帰投にする。人間管制員の案件の人間隊員は、
+    //      対応終了後に自分のボタンで帰投する）
     $stmt = $pdo->query("SELECT k, v FROM world_meta WHERE k LIKE 'pol_%'");
     foreach ($stmt->fetchAll() as $row) {
         $suffix = substr((string)$row['k'], 4);
@@ -1443,20 +1444,22 @@ function advance_step_7_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg
         $arrive = (int)($parts[0] ?? 0);
         $done = (int)($parts[1] ?? 0);
         $stage = (int)($parts[2] ?? 0);
+        $crew = (string)($parts[3] ?? '警察官'); // v0.38.0 の3項目形式は警察として読む
+        $service = (string)($parts[4] ?? '警察');
         $uu = !empty($c['unit_id']) ? get_unit($pdo, (int)$c['unit_id']) : null;
-        $onScene = $uu && $uu['status'] === 'reported' && (int)($uu['case_id'] ?? 0) === (int)$c['id'];
+        $onScene = $uu && in_array($uu['status'], ['onscene', 'searching', 'reported'], true) && (int)($uu['case_id'] ?? 0) === (int)$c['id'];
         if ($stage === 0 && $now >= $arrive) {
             if ($onScene) {
-                add_signal($pdo, $c, $uu['label'], '警察官と合流 ― ' . $uu['label']);
+                add_signal($pdo, $c, $uu['label'], $crew . 'と合流 ― ' . $uu['label']);
             }
-            meta_set($pdo, $row['k'], $arrive . '|' . $done . '|1');
+            meta_set($pdo, $row['k'], $arrive . '|' . $done . '|1|' . $crew . '|' . $service);
             $stage = 1;
         }
         if ($stage === 1 && $now >= $done) {
             $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
             if ($onScene) {
-                add_signal($pdo, $c, $uu['label'], '警察対応が終了 ― ' . $uu['label']);
-                if (!empty($c['report_approved_at'])) {
+                add_signal($pdo, $c, $uu['label'], $service . '対応が終了 ― ' . $uu['label']);
+                if (!empty($c['report_approved_at']) && $uu['status'] === 'reported') {
                     if ($uu['kind'] === 'npc') {
                         schedule_unit_return($pdo, $uu);
                     } elseif (($c['owner_kind'] ?? '') === 'npc' || $c['state'] === 'closed') {
