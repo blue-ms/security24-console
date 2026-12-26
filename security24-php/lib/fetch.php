@@ -313,7 +313,8 @@ function fetch_lock_duties_for_station(PDO $pdo, int $shiftId, int $stationId): 
         'id' => (int)$d['id'], 'prop_name' => $d['prop_name'], 'prop_addr' => $d['prop_addr'], 'place' => $d['place'],
         'unlock_at' => (int)$d['unlock_at'], 'lock_at' => (int)$d['lock_at'], 'state' => $d['state'],
         'has_key' => (int)($d['prop_has_key'] ?? 1), 'busy_label' => $d['busy_label'],
-        'unlock_unit' => $d['unlock_unit'], 'lock_unit' => $d['lock_unit'],
+        'unlock_unit' => $d['unlock_unit'], 'unlock_done_at' => $d['unlock_done_at'] ? (int)$d['unlock_done_at'] : null,
+        'lock_unit' => $d['lock_unit'], 'lock_done_at' => $d['lock_done_at'] ? (int)$d['lock_done_at'] : null,
     ], $stmt->fetchAll());
 }
 

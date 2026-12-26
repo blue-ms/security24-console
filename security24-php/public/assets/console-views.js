@@ -505,11 +505,17 @@ function renderLocks() {
     var list = (S && S.lock_duties) || [];
     var open = 0, pending = 0;
     list.forEach(function (d) { if (d.state === 'unlocked') open++; if (d.state === 'pending') pending++; });
-    $('locks-summary').textContent = list.length ? (list.length + '件（開いてる ' + open + '件／未送付 ' + pending + '件）') : '—';
+    $('locks-summary').textContent = list.length ? (list.length + '件（解錠済み ' + open + '件／未送付 ' + pending + '件）') : '—';
     var sendAll = $('locks-send-all');
     if (sendAll) sendAll.disabled = pending === 0;
     if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">本日の施解錠リストはありません。</p>'; return; }
-    var stateNames = { pending: '未送付', sent: '送付済み', unlocked: '開いてる', done: '施錠済み' };
+    var stateNames = { pending: '未送付', sent: '送付済み', unlocked: '解錠済み', done: '施錠済み' };
+    /* 解錠・施錠は実際に処理した時刻を添える（ブルーの指示 2026-12-26） */
+    var stateText = function (d) {
+        if (d.state === 'unlocked') return '解錠済み' + (d.unlock_done_at ? ' ' + hmOf(d.unlock_done_at) : '');
+        if (d.state === 'done') return '施錠済み' + (d.lock_done_at ? ' ' + hmOf(d.lock_done_at) : '');
+        return stateNames[d.state] || d.state;
+    };
     /* リストは待機所単位で扱う（ブルーの指示 2026-12-25）: 待機所ごとにまとめて
        表示し、待機所単位の一括送付もできるようにする（全体の一括送付は従来どおり） */
     var groups = [], byStation = {};
@@ -525,7 +531,7 @@ function renderLocks() {
             (g.pending ? ' <button class="btn" data-send-station="' + g.sid + '">この待機所の未送付を送付（' + g.pending + '件）</button>' : '') + '</td></tr>';
         g.items.forEach(function (d) {
             h += '<tr><td>' + hmOf(d.unlock_at) + '</td><td>' + hmOf(d.lock_at) + '</td><td>' + esc(d.prop_name) + '</td><td>' + esc(d.place) + '</td>' +
-                '<td>' + stateNames[d.state] + '</td><td>' + esc(d.sent_by || '—') + '</td>' +
+                '<td>' + stateText(d) + '</td><td>' + esc(d.sent_by || '—') + '</td>' +
                 '<td>' + esc(d.unlock_unit || '—') + '</td><td>' + esc(d.lock_unit || '—') + '</td>' +
                 '<td>' + (d.state === 'pending' ? '<button class="btn" data-send="' + d.id + '">送付</button>' : '') + '</td></tr>';
         });

@@ -159,15 +159,19 @@ function renderSheet() {
         return;
     }
     if (currentSheet === 'duties') {
-        var DUTY_STATE = { pending: '未送付', sent: '送付済み', unlocked: '解錠済み', done: '完了' };
+        var DUTY_STATE = { pending: '未送付', sent: '送付済み', unlocked: '解錠済み', done: '施錠済み' };
         var dlist = S.lock_duties || [];
         var dh = '<h2 class="off-sec-title">本日の施解錠（' + esc(S.station_name || '') + '）</h2>';
         dh += dlist.length ? dlist.map(function (d) {
             var phase = d.state === 'sent' ? '解錠' : (d.state === 'unlocked' ? '施錠' : null);
             var canGo = !!phase && !d.busy_label && u && u.status === 'standby' && !S.my_case;
+            /* 解錠・施錠は実際に処理した時刻を添える（ブルーの指示 2026-12-26） */
+            var stateText = d.state === 'unlocked' ? '解錠済み' + (d.unlock_done_at ? ' ' + hmOf(d.unlock_done_at) : '')
+                : d.state === 'done' ? '施錠済み' + (d.lock_done_at ? ' ' + hmOf(d.lock_done_at) : '')
+                : (DUTY_STATE[d.state] || d.state);
             return '<div class="list-row"><div class="lr-main"><div class="lr-name">' + esc(d.prop_name) + '（' + esc(d.place || '') + '）</div>' +
                 '<div class="lr-sub">' + esc(d.prop_addr || '') + ' ／ 解錠 ' + hmOf(d.unlock_at) + ' ／ 施錠 ' + hmOf(d.lock_at) +
-                ' ／ ' + (DUTY_STATE[d.state] || d.state) +
+                ' ／ ' + stateText +
                 (d.has_key === 0 ? ' ／ 鍵なし' : '') +
                 (d.busy_label ? ' ／ 対応中：' + esc(d.busy_label) : '') +
                 (d.unlock_unit ? ' ／ 解錠担当：' + esc(d.unlock_unit) : '') +
