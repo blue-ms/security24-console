@@ -253,8 +253,9 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             if ($case) {
                 $pdo->prepare('UPDATE cases SET msg_viewed = 1 WHERE id = ?')->execute([$case['id']]);
                 // メッセージ確認が済んだら鍵の出納の予定を立てる（確認と出納は同時ではない。
-                // 確認→出納→出発の順で、それぞれにラグがある。ブルーの指示）
-                if ($unit && ($unit['status'] ?? '') === 'keyout' && ($case['state'] ?? '') === 'dispatched') {
+                // 確認→出納→出発の順で、それぞれにラグがある。ブルーの指示。
+                // 予防派遣は出納の手順を持たないため対象外）
+                if ($unit && ($unit['status'] ?? '') === 'keyout' && ($case['state'] ?? '') === 'dispatched' && ($case['type'] ?? '') !== 'patrol') {
                     schedule_key_checkout($pdo, $unit);
                 }
             }

@@ -194,6 +194,7 @@ function ringTick() {
        クライアントが最初に観測してから30秒を鳴動の上限とする近似） */
     var urgent = false, ringing = false;
     (S.cases || []).forEach(function (c) {
+        if (c.type === 'patrol') return; // 予防派遣は発報ではないため発報音の対象にしない
         if (c.state === 'closed' || c.silenced) { delete foreignDoubleSince[c.id]; return; }
         if (c.is_double && isNpc(c)) {
             if (!foreignDoubleSince[c.id]) foreignDoubleSince[c.id] = now;

@@ -464,8 +464,8 @@ function fetch_properties(PDO $pdo, int $shiftId): array
 {
     $stmt = $pdo->prepare(
         'SELECT p.*, s.name AS station_name, '
-        . '(SELECT COUNT(*) FROM cases c WHERE c.property_id = p.id) AS alarm_count, '
-        . '(SELECT MAX(c.created_at) FROM cases c WHERE c.property_id = p.id) AS last_alarm_at, '
+        . '(SELECT COUNT(*) FROM cases c WHERE c.property_id = p.id AND c.type != \'patrol\') AS alarm_count, '
+        . '(SELECT MAX(c.created_at) FROM cases c WHERE c.property_id = p.id AND c.type != \'patrol\') AS last_alarm_at, '
         . '(SELECT c.id FROM cases c WHERE c.property_id = p.id AND c.state != \'closed\' ORDER BY c.id DESC LIMIT 1) AS active_case_id, '
         . '(SELECT c.type_label FROM cases c WHERE c.property_id = p.id AND c.state != \'closed\' ORDER BY c.id DESC LIMIT 1) AS active_type_label, '
         . '(SELECT c.state FROM cases c WHERE c.property_id = p.id AND c.state != \'closed\' ORDER BY c.id DESC LIMIT 1) AS active_state, '
@@ -493,11 +493,12 @@ function fetch_properties(PDO $pdo, int $shiftId): array
     }, $stmt->fetchAll());
 }
 
-// 物件詳細: ゾーンごとの状態（発報中／発報履歴）＋ この勤務の発報履歴
+// 物件詳細: ゾーンごとの状態（発報中／発報履歴）＋ この勤務の発報履歴。
+// 予防派遣は発報ではないため、発報履歴・ゾーン状態の集計には含めない
 function property_detail_data(PDO $pdo, array $prop, int $now): array
 {
     $zones = json_decode($prop['zones_json'], true) ?: [];
-    $stmt = $pdo->prepare('SELECT * FROM cases WHERE property_id = ? ORDER BY id DESC LIMIT 100');
+    $stmt = $pdo->prepare('SELECT * FROM cases WHERE property_id = ? AND type != \'patrol\' ORDER BY id DESC LIMIT 100');
     $stmt->execute([$prop['id']]);
     $rows = $stmt->fetchAll();
     $zoneStates = [];

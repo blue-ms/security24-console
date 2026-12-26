@@ -234,6 +234,7 @@ function renderAlarms() {
     if (!S) return;
     var cntNew = 0, cntOwn = 0, cntAll = 0, done = 0;
     (S.cases || []).forEach(function (c) {
+        if (c.type === 'patrol') return; // 予防派遣は発報ではないためアラームリストには数えない・出さない
         if (c.state === 'closed') { done++; return; }
         if (isNpc(c)) { cntAll++; return; }
         if (c.state === 'new') { cntNew++; }
@@ -257,6 +258,7 @@ function renderAlarms() {
         return;
     }
     var list = (S.cases || []).filter(function (c) {
+        if (c.type === 'patrol') return false; // 予防派遣は発報とは独立した派遣（アラームリストには出さない）
         if (!inPersp(c)) return false; // 待機所視点では管轄（prop_station_id 一致）の案件だけ出す
         if (tab === 'new') return !isNpc(c) && c.state === 'new';
         if (tab === 'handling') {
@@ -567,7 +569,7 @@ function renderStations() {
     var persp = effPersp();
     var sts = (S.stations || []).filter(function (s) { return !persp || s.id === persp; });
     /* 管轄内発報＝この待機所の管轄物件の未完了案件数／対応中＝この待機所の隊員が対応中の案件数。別々に数える */
-    var jurisOf = function (s) { return (S.cases || []).filter(function (c) { return c.state !== 'closed' && c.prop_station_id === s.id; }).length; };
+    var jurisOf = function (s) { return (S.cases || []).filter(function (c) { return c.state !== 'closed' && c.type !== 'patrol' && c.prop_station_id === s.id; }).length; };
     /* 「発報中のみ」を押したら待機所一覧も、管轄内に発報がある待機所だけに絞る（ブルーの指示。物件リストと同じトグル） */
     if (alarmOnly) sts = sts.filter(function (s) { return jurisOf(s) > 0; });
     $('station-summary').textContent = S.shift ? sts.length + 'か所' : '—';

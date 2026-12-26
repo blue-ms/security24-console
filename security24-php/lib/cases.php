@@ -216,13 +216,17 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
     }
     /* 出発までの順序（ブルーの指示）: 出動指令 → メッセージ確認 → 鍵の出納 → 出発。
        指令直後の隊員は「鍵出納中」の枠に入るが、メッセージ確認が済むまでは
-       出納も出発も進まない。確認済みの案件（予防派遣など）はその場で出納へ進む */
+       出納も出発も進まない。確認済みの案件はその場で出納へ進む。
+       予防派遣は発報とは独立した派遣で出納の手順を持たない（正本）: 鍵が要る
+       場合は隊員が端末で手動で借りる。交通事故の判定だけは出発時に行う */
     $pdo->prepare("UPDATE units SET status = 'keyout', case_id = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, route_json = ?, route_kind = ? WHERE id = ?")
         ->execute([$case['id'], $fromLat, $fromLng, $case['prop_lat'], $case['prop_lng'], $now, $eta, $routeJson, $routeKind, $unit['id']]);
     $pdo->prepare("UPDATE cases SET state = 'dispatched', unit_id = ?, dispatched_at = ? WHERE id = ?")
         ->execute([$unit['id'], $now, $case['id']]);
     add_signal($pdo, $case, $actor, '出動指令 ― ' . $unit['label']);
-    if (!empty($case['msg_viewed'])) {
+    if (($case['type'] ?? '') === 'patrol') {
+        roll_accident($pdo, $case, $eta, $now);
+    } elseif (!empty($case['msg_viewed'])) {
         schedule_key_checkout($pdo, $unit);
     }
 }
@@ -311,13 +315,18 @@ function perform_key_checkout(PDO $pdo, array $case, array $unit): void
     }
     $departAt = $now + scaled_sec(random_int(10, 20), $spd);
     $pdo->prepare('UPDATE units SET move_start = ? WHERE id = ?')->execute([$departAt, $unit['id']]);
-    // 交通事故の判定は出動のたびに独立に行う（正本 scheduleAccident）
-    $eta = (int)($unit['move_eta'] ?? 0);
+    roll_accident($pdo, $case, (int)($unit['move_eta'] ?? 0), $departAt);
+}
+
+/* 交通事故の判定（出動のたびに独立に行う。正本 scheduleAccident、確率3%）。
+   事故時刻は出発後〜現着前の間に置く */
+function roll_accident(PDO $pdo, array $case, int $eta, int $baseAt): void
+{
     $accidentAt = null;
     if ($eta > 0 && random_int(1, 100) <= 3) { // 正本 ACCIDENT_PROB = 0.03
         $offset = max(24, (int)round($eta * (0.3 + mt_rand(0, 4000) / 10000.0)));
         if ($offset < $eta - 18) {
-            $accidentAt = $departAt + $offset;
+            $accidentAt = $baseAt + $offset;
         }
     }
     $pdo->prepare('UPDATE cases SET accident_at = ? WHERE id = ?')->execute([$accidentAt, $case['id']]);

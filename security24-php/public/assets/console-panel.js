@@ -75,7 +75,7 @@ function opRecordBoxHtml(c, mine) {
         '<div class="btnrow"><button class="btn" id="act-save-record" ' + (mine ? '' : 'disabled') + '>記録を保存</button></div></div>';
 }
 function propDetailHtml(c) {
-    var hist = (S.cases || []).filter(function (x) { return x.prop_name === c.prop_name; });
+    var hist = (S.cases || []).filter(function (x) { return x.prop_name === c.prop_name && x.type !== 'patrol'; });
     return '<div class="station-sec-head">物件詳細</div>' +
         '<dl class="kv">' +
         '<dt>顧客番号</dt><dd class="mono">' + esc(c.cust_no) + '</dd>' +

@@ -1254,7 +1254,9 @@ function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
                     if ($now >= $confirmAt) {
                         $pdo->prepare('UPDATE cases SET msg_viewed = 1 WHERE id = ?')->execute([$kc['id']]);
                         $kc['msg_viewed'] = 1;
-                        schedule_key_checkout($pdo, $u);
+                        if (($kc['type'] ?? '') !== 'patrol') { // 予防派遣は出納の手順を持たない
+                            schedule_key_checkout($pdo, $u);
+                        }
                     }
                 }
             } elseif ($kc) {
