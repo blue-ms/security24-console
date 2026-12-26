@@ -25,7 +25,7 @@ function unit_pos(array $u, int $now): array
         return [$lat, $lng, $p];
     }
     /* 人間隊員の移動中: 新しい実GPS（3分以内）があれば、進捗は時間ではなく
-       実距離から出す（ブルーの指示）。位置も実GPSそのものにする。
+       実距離から出す。位置も実GPSそのものにする。
        道路ルートがあれば経路沿いの進み具合、無ければ出発点→目的地の直線距離で計算する */
     if (in_array($u['status'], ['enroute', 'returning'], true) && ($u['kind'] ?? '') === 'human'
         && !empty($u['gps_at']) && ($now - (int)$u['gps_at']) <= 180
@@ -179,7 +179,7 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
     $st = $pdo->prepare('SELECT * FROM stations WHERE id = ?');
     $st->execute([$unit['station_id']]);
     $station = $st->fetch();
-    /* 帰投中の隊は別現場へ転戦できる（ブルーの確認）。その場合は待機所ではなく
+    /* 帰投中の隊は別現場へ転戦できる。その場合は待機所ではなく
        現在地から向かい、待機所起点の道路ルートは使わない。旧案件には転戦を記録する */
     $redirect = ($unit['status'] ?? '') === 'returning';
     $fromLat = (float)$station['lat'];
@@ -191,7 +191,7 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
                 add_signal($pdo, $old, $actor, '別案件へ転戦 ― ' . $unit['label']);
             }
         }
-        /* 鍵のある物件への転戦は、一度帰投（帰所）させる（ブルーの指示）。
+        /* 鍵のある物件への転戦は、一度帰投（帰所）させる。
            隊員は帰投を続け、帰着した時点で arrive_station が通常の出動フローへ
            つなぐ。鍵のない物件への転戦だけ、現在地から直接向かう */
         if ((int)($case['prop_has_key'] ?? 1) === 1) {
@@ -214,12 +214,12 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
         $dist = haversine_km($fromLat, $fromLng, (float)$case['prop_lat'], (float)$case['prop_lng']);
         $eta = scaled_sec(eta_seconds($dist), $spd);
     }
-    /* 出発までの順序（ブルーの指示）: 出動指令 → メッセージ確認 → 鍵の出納 → 出発。
+    /* 出発までの順序: 出動指令 → メッセージ確認 → 鍵の出納 → 出発。
        指令直後の隊員は「鍵出納中」の枠に入るが、メッセージ確認が済むまでは
        出納も出発も進まない。確認済みの案件はその場で出納へ進む。
        予防派遣は発報とは独立した派遣（正本）: 人間隊員は出納の手順を持たず、
        鍵が要る場合は端末で手動で借りる（交通事故の判定だけは出発時に行う）。
-       NPC隊員の予防派遣は従来どおり自動で出納する（ブルーの指示） */
+       NPC隊員の予防派遣は従来どおり自動で出納する */
     $pdo->prepare("UPDATE units SET status = 'keyout', case_id = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, route_json = ?, route_kind = ? WHERE id = ?")
         ->execute([$case['id'], $fromLat, $fromLng, $case['prop_lat'], $case['prop_lng'], $now, $eta, $routeJson, $routeKind, $unit['id']]);
     $pdo->prepare("UPDATE cases SET state = 'dispatched', unit_id = ?, dispatched_at = ? WHERE id = ?")
@@ -255,11 +255,11 @@ function schedule_unit_return(PDO $pdo, array $unit): void
 
 /* 通報後の緊急隊対応の予定を立てる（現場報告時の隊員通報、管制員の通報
    操作、端末の通報ボタンで呼ぶ）。通報後は到着を待って合流し、共同対応が
-   終わるまで隊員は帰投しない（ブルーの指示 2026-12-26: 110に続き119も）。
+   終わるまで隊員は帰投しない（110に続き119も）。
    予定は通報番号ごとに world_meta の pol_<案件ID>_<番号> に「到着予定|
    対応終了予定|段階（0=到着待ち 1=対応中）|隊の呼び名|対応の呼び名」で
    保持し、手順7.7が進める。110と119の両方が立てば2隊とも来て、両方の
-   対応が終わるまで帰投しない（ブルーの指示 2026-12-26）。到着まで
+   対応が終わるまで帰投しない。到着まで
    3〜8分、対応5〜15分（どちらも速度換算）。
    119の相手は火災警報なら消防隊、それ以外（倒れた人など）は救急隊 */
 function schedule_emergency_response(PDO $pdo, array $case, int $now, string $num): void
@@ -288,7 +288,7 @@ function emergency_pending(PDO $pdo, int $caseId): bool
 }
 
 /* 鍵の出納の予定を立てる（メッセージ確認が済んだ時点で呼ぶ）。
-   出納は確認と同時ではない（ブルーの指摘）: 確認の後、出納までのラグ
+   出納は確認と同時ではない: 確認の後、出納までのラグ
    （20〜50秒を速度で割った実効秒数）があってから tick が実際に出納する。
    予定時刻は world_meta の kco_<隊員ID> に保持する */
 function schedule_key_checkout(PDO $pdo, array $unit): void
@@ -379,7 +379,7 @@ function finish_return_records(PDO $pdo, array $u): void
             add_signal($pdo, $c, $u['label'], '帰所 ― ' . $u['label']);
         }
     }
-    // 帰投後は鍵を返納する（ブルーの指示）。転戦で複数物件の鍵を持っている場合は
+    // 帰投後は鍵を返納する。転戦で複数物件の鍵を持っている場合は
     // 全て返納し、それぞれの案件の履歴に「鍵返納」を残す
     $loanStmt = $pdo->prepare('SELECT id, property_id, key_label FROM key_loans WHERE shift_id = ? AND unit_label = ? AND back_at IS NULL');
     $loanStmt->execute([$u['shift_id'], $u['label']]);
@@ -473,7 +473,7 @@ function start_ec_call(PDO $pdo, array $case, string $actor): void
     $resultText = '';
     $setArm = 0; // 未セット案件で「これからセットする」と回答があった場合に立てる
     if (($case['type'] ?? '') === 'set') {
-        // 未セット案件専用の電話文面（ブルーの指示 2026-12-24）: 異常の有無では
+        // 未セット案件専用の電話文面: 異常の有無では
         // なく「警戒がセットされていない」旨の連絡と、それへの応答にする。
         // 応答の内訳は通常案件と同じ（防災センターは必ず応答／夜間は不通が
         // 多く応答時は自宅／日中は現地が多い）。防災センターと現地の応答は
@@ -623,7 +623,7 @@ function arm_property_now(PDO $pdo, array $prop, int $now): void
 }
 
 /* 未セット案件へ出動した案件が処理完了する時、出動隊員が現地で警戒を
-   セットして帰るものとする（ブルーの指摘 2026-12-24）。物件がまだ
+   セットして帰るものとする。物件がまだ
    未警戒（sr='off'）の場合だけセットする */
 function officer_arm_on_close(PDO $pdo, array $case): void
 {
@@ -694,7 +694,7 @@ function fire_ec_callbacks(PDO $pdo, array $shift): void
     meta_set($pdo, 'ec_callbacks', json_encode($kept, JSON_UNESCAPED_UNICODE));
     foreach ($due as $e) {
         $cbCase = !empty($e['case_id']) ? get_case($pdo, (int)$e['case_id']) : null;
-        // 未セット案件の折り返しは専用文面にする（ブルーの指示 2026-12-24）
+        // 未セット案件の折り返しは専用文面にする
         $isSet = $cbCase && ($cbCase['type'] ?? '') === 'set';
         if (!empty($e['ec_center'])) {
             $text = pick($isSet ? CALLBACK_LINES_SET_CENTER : CALLBACK_LINES_CENTER);
@@ -730,7 +730,7 @@ function push_officer_call(PDO $pdo, array $case, array $unit, string $when): vo
     $isHuman = ($case['owner_kind'] ?? '') === 'human';
     $isNpc = ($case['owner_kind'] ?? '') === 'npc';
     // NPC管制員の案件では、報告送信後の入電だけをその卓の中で完結させる
-    // （入電パネルには出さず、信号履歴に電話として残す。ブルーの指示 2026-12-23）
+    // （入電パネルには出さず、信号履歴に電話として残す）
     if (!$isHuman && !($isNpc && $when === 'report')) {
         return;
     }
@@ -897,7 +897,7 @@ function npc_roll_outcome(array $case): array
 /* NPC隊員の検索計画: 検索開始時に結果とゾーンごとの点検結果を先に決め、
    下書き（draft）として保存する。検索の経過に合わせて npc_progress_search が
    ゾーンを1つずつ「点検済み」にしていくため、コンソールの点検状況にも
-   人間隊員と同じライブ感が出る（ブルーの指示）。計画は plan キーの中だけに置き、
+   人間隊員と同じライブ感が出る。計画は plan キーの中だけに置き、
    報告の確定までは result/summary 等の表示項目には出さない */
 function npc_plan_search(PDO $pdo, array $case, array $unit): void
 {
@@ -1018,7 +1018,7 @@ function npc_make_report(PDO $pdo, array $case, array $unit): void
         add_signal($pdo, $case, $unit['label'], '119番通報 ― ' . $unit['label'] . '（現場から）');
         schedule_emergency_response($pdo, $case, $now, '119');
     }
-    // 報告送信後の入電は必須（ブルーの指示）。報告そのものはシステム通知が原則で、
+    // 報告送信後の入電は必須。報告そのものはシステム通知が原則で、
     // 電話は確認依頼のみ。概要を言うかどうかは隊員の気分次第（push_officer_call 側で抽選）
     $fresh = get_case($pdo, (int)$case['id']);
     if ($fresh) {

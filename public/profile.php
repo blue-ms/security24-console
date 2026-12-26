@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<script>/* 右クリック禁止（ブルーの指示） */
+<script>/* 右クリック禁止 */
 document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">

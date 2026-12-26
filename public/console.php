@@ -14,7 +14,7 @@ $label = controller_label($user);
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<script>/* 右クリック禁止（ブルーの指示） */
+<script>/* 右クリック禁止 */
 document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -28,7 +28,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 <link rel="stylesheet" href="assets/console.css">
 <script>
 /* 初期テーマはデフォルトをライトとし、保存済みのテーマ設定があればそちらを優先する
-   （ブルーの指示による。レガシー版のOS設定追随とは異なる）。以降は画面上のボタンで切り替え、選択は保存される */
+   （レガシー版のOS設定追随とは異なる）。以降は画面上のボタンで切り替え、選択は保存される */
 (function () {
   var t = null;
   try { t = window.localStorage.getItem("s24c-theme"); } catch (e) {}

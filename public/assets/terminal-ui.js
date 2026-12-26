@@ -45,7 +45,7 @@ function renderSheet() {
         el.innerHTML = html; return;
     }
     if (currentSheet === 'property') {
-        /* 物件の詳細（物件情報の一覧・発報一覧の両方から開ける。ブルーの指示） */
+        /* 物件の詳細（物件情報の一覧・発報一覧の両方から開ける） */
         if (propSel != null) {
             if (!propDetail || !propDetail.property || propDetail.property.id !== propSel) {
                 el.innerHTML = '<div class="btn-row"><button class="btn ghost" type="button" id="btn-prop-back">物件一覧へ戻る</button></div>' +
@@ -165,7 +165,7 @@ function renderSheet() {
         dh += dlist.length ? dlist.map(function (d) {
             var phase = d.state === 'sent' ? '解錠' : (d.state === 'unlocked' ? '施錠' : null);
             var canGo = !!phase && !d.busy_label && u && u.status === 'standby' && !S.my_case;
-            /* 解錠・施錠は実際に処理した時刻を添える（ブルーの指示 2026-12-26） */
+            /* 解錠・施錠は実際に処理した時刻を添える */
             var stateText = d.state === 'unlocked' ? '解錠済み' + (d.unlock_done_at ? ' ' + hmOf(d.unlock_done_at) : '')
                 : d.state === 'done' ? '施錠済み' + (d.lock_done_at ? ' ' + hmOf(d.lock_done_at) : '')
                 : (DUTY_STATE[d.state] || d.state);

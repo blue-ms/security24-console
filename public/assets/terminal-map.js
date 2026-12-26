@@ -95,7 +95,7 @@ function renderMap() {
         if (label) m.bindTooltip(label);
         mapMarkers.push(m); return m;
     };
-    /* 地図で選択（タップ／ホバー）したら状態も表示する（ブルーの指示） */
+    /* 地図で選択（タップ／ホバー）したら状態も表示する */
     if (pos) pin(pos, 'pin-me', u.label + '（' + (STATE_LABEL[u.status] || u.status) + '）');
     if (c) pin([c.prop_lat, c.prop_lng], 'pin-prop', c.prop_name + '（' + (CASE_STATE_LABEL[c.state] || c.state) + '）');
     /* 自隊の動態ライン: 道路ルートが取れている移動はその経路を実線で、直線は破線で引く

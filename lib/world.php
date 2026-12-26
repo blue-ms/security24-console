@@ -307,7 +307,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
             }
             $addr = $city . pick(GEN_TOWNS) . random_int(1, 20) . '-' . random_int(1, 30) . '-' . random_int(1, 20);
             // 警戒開始は勤務開始起点ではなく、物件の退勤・閉店時刻（実時刻）に紐づける
-            // （ブルーの指示）。10%は24h常時一部警戒。それ以外は終了時刻を17:00–23:59から
+            // 。10%は24h常時一部警戒。それ以外は終了時刻を17:00–23:59から
             // 物件ごとに引き、勤務開始時点でその時刻を過ぎている（または朝の解除前）物件は
             // 警戒済み、まだの物件は終了時刻に警戒開始する。arm_at は終了時刻から導出した
             // 勤務開始起点のゲーム分で、進行判定は従来どおり arm_at で行う
@@ -322,7 +322,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
                 $armClock = random_int(17 * 60, 23 * 60 + 59);
                 $startTod = (int)date('H') * 60 + (int)date('i');
                 $srInit = ($startTod >= $armClock || $startTod < 420) ? 'armed' : 'off';
-                // 日次サイクル（ブルーの決定）: 次回警戒開始の絶対時刻を持つ。
+                // 日次サイクル: 次回警戒開始の絶対時刻を持つ。
                 // 終了時刻は毎日同じで、遅れは日ごとに引き直す（25%で10〜120分）。
                 // 朝に解除された物件も、その日の終了時刻に再び警戒開始する
                 $armLag = random_int(1, 100) <= 25 ? random_int(10, 120) : 0;
@@ -338,17 +338,17 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
                 $shiftId, $stationByArea[$area], $code, $custNo, $name, $area, $addr,
                 $kind['tail'], !empty($kind['center']) ? 1 : 0,
                 'S' . random_int(600000, 699999), $lat, $lng, json_encode($zones, JSON_UNESCAPED_UNICODE),
-                // 鍵の有無は物件ごとに分ける（ブルーの指示）。物件コードから決定的に決め、約4分の1を鍵なしとする
+                // 鍵の有無は物件ごとに分ける。物件コードから決定的に決め、約4分の1を鍵なしとする
                 (abs(crc32($code)) % 4 === 0) ? 0 : 1,
                 $armAt, $srInit, $armClock, $armLag, $armNext, $srInit === 'part' ? null : $baseClose, $disarmNext,
-                // 施解錠契約はセンサー数（ゾーン数）の少ない物件に付ける（ブルーの決定）
+                // 施解錠契約はセンサー数（ゾーン数）の少ない物件に付ける
                 count($zones) <= 3 ? 1 : 0,
             ]);
             $propCountByArea[$area] = ($propCountByArea[$area] ?? 0) + 1;
         }
 
         // 隊員: 待機所ごとに最低2名、物件の多いエリアは2〜3名（常勤隊員=NPC）。
-        // 最低2名はブルーの指示（2026-12-24）: 1名だけの待機所では、その隊が
+        // 最低2名は1名だけの待機所では、その隊が
         // 出払うと管内が空になり、遠方からの応援指令（宮古の悲劇）を招くため
         $insU = $pdo->prepare('INSERT INTO units (shift_id, station_id, label, slot, kind, status, to_lat, to_lng) VALUES (?, ?, ?, ?, \'npc\', \'standby\', ?, ?)');
         foreach ($stationByArea as $area => $stationId) {
@@ -367,7 +367,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
     }
 }
 
-/* レコードの保存期間は最大1年間（全体共通。ブルーの指示）。
+/* レコードの保存期間は最大1年間（全体共通）。
    終了から1年を超えた勤務のレコードは、子レコードごと削除する。
    実施中の勤務は対象にしない。tick から1日に1回だけ呼ばれる */
 function purge_old_records(PDO $pdo, int $now): void
@@ -393,7 +393,7 @@ function end_shift(PDO $pdo): void
     }
     $pdo->prepare("UPDATE shifts SET status = 'ended', ended_at = ? WHERE id = ?")->execute([time(), $shift['id']]);
     $pdo->prepare("UPDATE units SET status = 'offduty', case_id = NULL WHERE shift_id = ?")->execute([$shift['id']]);
-    // 勤務終了と同時にログイン情報（users）は全て抹消する（ブルーの提案）。
+    // 勤務終了と同時にログイン情報（users）は全て抹消する。
     // 次の勤務では管制・端末とも登録からやり直す。セッションが残っていても
     // users の行が無いため current_user() が null を返し、ログイン画面へ戻る
     $pdo->exec('DELETE FROM users');
@@ -473,8 +473,7 @@ function create_alarm(PDO $pdo, array $shift): ?array
 
 /* ---------- 警戒開始・解除（正本 minuteEvents のサーバー側移植） ---------- */
 
-/* 朝の解除時刻は 7:00–9:30 から物件ごとに引く（ブルーの決定 2026-12-26:
-   物件ごとの解除時刻方式。警戒開始の arm_next と対になる絶対時刻で持つ）。
+/* 朝の解除時刻は 7:00–9:30 から物件ごとに引く（物件ごとの解除時刻方式。警戒開始の arm_next と対になる絶対時刻で持つ）。
    次に来る解除時刻の絶対時刻を返す */
 function next_disarm_at(int $now): int
 {
@@ -635,7 +634,7 @@ function arm_process(PDO $pdo, array $shift, int $now): void
         }
     }
 
-    // 未セット判定（物件ごと・日ごと。ブルーの提案）: その日の終了時刻
+    // 未セット判定（物件ごと・日ごと）: その日の終了時刻
     // （arm_next から遅れを引いた時刻）から一定時間（30分）経っても警戒開始して
     // いなければ、未セット案件を立てる。警戒開始されれば自動で解消する
     $stmt = $pdo->prepare("SELECT * FROM properties WHERE shift_id = ? AND sr = 'off' AND arm_next IS NOT NULL AND arm_close IS NOT NULL");
@@ -653,7 +652,7 @@ function arm_process(PDO $pdo, array $shift, int $now): void
         }
     }
 
-    // 朝の解除（物件ごとの解除時刻方式。ブルーの決定 2026-12-26）:
+    // 朝の解除（物件ごとの解除時刻方式）:
     // 物件ごとに 7:00–9:30 から引いた解除時刻 disarm_next が来た物件から解除する。
     // 1回の進行で処理するのは古い順に10件まで（長時間の停止明けに誤操作発報が
     // 一斉に積まれるのを避ける。残りは次の進行で処理する）
@@ -662,7 +661,7 @@ function arm_process(PDO $pdo, array $shift, int $now): void
     foreach ($stmt->fetchAll() as $prop) {
         $nextDisarm = tomorrow_disarm_at((int)$prop['disarm_next']);
         if (random_int(1, 100) <= 15) {
-            // 解除ミス（ブルーの追加）: 解除し忘れて警戒がかかったままになり、
+            // 解除ミス: 解除し忘れて警戒がかかったままになり、
             // 中にいる人の動きで少し遅れて侵入警報が上がる（誤操作として判明する）
             schedule_op_alarm($pdo, (int)$prop['id'], 1, $now + scaled_sec(random_int(300, 1800), $spd));
             $pdo->prepare('UPDATE properties SET disarm_next = ? WHERE id = ?')->execute([$nextDisarm, $prop['id']]);
@@ -980,7 +979,7 @@ function scaled_sec(int $sec, int $spd): int
 }
 
 // 警備鍵の識別子（レガシー版と同じ K-XXXX 形式。物件コードから決定的に作る）。
-// 鍵の有無は物件ごと（ブルーの指示）: 鍵のない物件は空文字を返す
+// 鍵の有無は物件ごと: 鍵のない物件は空文字を返す
 function key_label_for(array $prop): string
 {
     if (isset($prop['has_key']) && (int)$prop['has_key'] === 0) {
@@ -1121,7 +1120,7 @@ function advance_step_4(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
     $newIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
     if ($newIds) {
         $counts = [];
-        // 未セット案件はキャパに数えない（ブルーの指摘 2026-12-24）: 未セットは
+        // 未セット案件はキャパに数えない: 未セットは
         // 警戒開始まで解消せず長時間残るため、数えるとNPC管制員の枠を塞いで
         // 通常の発報を受け付けられなくなる（140件滞留の一因だった）
         $q = $pdo->prepare("SELECT owner_name, COUNT(*) AS n FROM cases WHERE shift_id = ? AND owner_kind = 'npc' AND state != 'closed' AND type != 'set' GROUP BY owner_name");
@@ -1139,7 +1138,7 @@ function advance_step_4(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
                         ->execute([$label, $now, $cid]);
                     $c = get_case($pdo, (int)$cid);
                     add_signal($pdo, $c, $label, '受信確認 ― 管制員 ' . $op['name']);
-                    // NPC管制員も緊急連絡先へ電話する（ブルーの指示 2026-12-23）。
+                    // NPC管制員も緊急連絡先へ電話する。
                     // 事前連絡の時間帯内の案件は電話せず誤報処理する（手順5）。
                     // 指令は電話の結果を待たず並行して進める（正本の原則どおり）。
                     // 電話の進行・折り返しはこの卓の中で完結させる
@@ -1161,7 +1160,7 @@ function advance_step_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
     // 5) NPC管制員の案件への出動指令（物件の待機所→近隣の順に空きNPC隊員）。
     //    未セット案件は原則出動の対象ではないが、緊急連絡先への電話が不通
     //    だった場合と、「退館済みでセットできない」と回答があった場合は
-    //    出動してよい（ブルーの指示 2026-12-24）
+    //    出動してよい
     $stmt = $pdo->prepare("SELECT c.id FROM cases c WHERE c.shift_id = ? AND c.state = 'claimed' AND c.owner_kind = 'npc' AND c.unit_id IS NULL AND (c.type != 'set' OR (c.call_state = 'done' AND (c.call_outcome LIKE '電話不通%' OR c.call_outcome LIKE '%セットできないとの回答')))");
     $stmt->execute([$shift['id']]);
     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $cid) {
@@ -1169,7 +1168,7 @@ function advance_step_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
         if (!$c) {
             continue;
         }
-        // 受信確認から処理まで少し間を空ける（ブルーの指示 2026-12-23）。
+        // 受信確認から処理まで少し間を空ける。
         // 案件ごとに5〜20秒（速度で割った実効秒数）。出動指令・事前連絡の
         // 誤報処理のどちらにも効かせる
         $dispatchDelay = scaled_sec(5 + ((int)$c['id'] * 7) % 16, $spd);
@@ -1177,7 +1176,7 @@ function advance_step_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
             continue;
         }
         // 事前連絡の時間帯内の発報は出動させず、誤報として処理する（正本の
-        // 判断をNPC管制員にも適用。ブルーの指示 2026-12-23）
+        // 判断をNPC管制員にも適用）
         if ((int)($c['notice_covers'] ?? 0) === 1) {
             $notice = !empty($c['prior_notice_json']) ? json_decode($c['prior_notice_json'], true) : null;
             $summary = '事前連絡（' . ($notice['title'] ?? '工事・点検') . '／' . ($notice['window'] ?? '') . '）の時間帯内の発報のため、出動なしで誤報として処理。';
@@ -1190,8 +1189,8 @@ function advance_step_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
         $dist = null;
         $unit = find_free_npc_unit($pdo, $c, $dist);
         if ($unit) {
-            // 30km超の隊しかいない場合は指令を保留する（ブルーの指示
-            // 2026-12-23、昨夜の宮古→盛岡85km指令を受けて）。受信確認から
+            // 30km超の隊しかいない場合は指令を保留する（2026-12-23、
+            // 昨夜の宮古→盛岡85km指令を受けて）。受信確認から
             // 10分（速度で割った実効秒数）待っても近くの隊が空かなければ、
             // 遠くても最寄りの隊を出す。人間の手動指令には適用しない
             if ($dist !== null && $dist > 30.0 && $now < (int)($c['claimed_at'] ?? 0) + scaled_sec(600, $spd)) {
@@ -1246,7 +1245,7 @@ function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
         if ($u['status'] === 'keyout') {
             $kc = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
             if ($kc && empty($kc['msg_viewed'])) {
-                /* メッセージ確認が済むまでは出納も出発も進まない（ブルーの指示）。
+                /* メッセージ確認が済むまでは出納も出発も進まない。
                    NPC隊員は人間らしいラグ（案件ごとに8〜32秒）で自動で確認する。
                    人間隊員は端末で「発報メッセージを表示」を押すまで待つ */
                 if ($u['kind'] === 'npc') {
@@ -1270,9 +1269,9 @@ function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
             }
         } elseif ($u['status'] === 'enroute' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
             $c = $u['case_id'] ? get_case($pdo, (int)$u['case_id']) : null;
-            /* 点検（検索）の所要と、報告作成の所要は分ける（ブルーの指示: 報告の作成は
+            /* 点検（検索）の所要と、報告作成の所要は分ける（報告の作成は
                時間をかけさせる）。報告予定 = 点検終了 ＋ 作成時間（30〜90秒）。
-               点検の所要は物件の規模（ゾーン数）に応じて決める（ブルーの指示）:
+               点検の所要は物件の規模（ゾーン数）に応じて決める:
                1ゾーンあたり45〜75秒、下限180秒（もう少し伸ばす調整済み） */
             $zoneCount = max(1, count(json_decode($c['zones_json'] ?? '[]', true) ?: []));
             $searchEnd = $now + scaled_sec(max(180, $zoneCount * random_int(45, 75)), $spd);
@@ -1300,7 +1299,7 @@ function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
             if ($c && $c['state'] === 'searching') {
                 // 点検は終わっているので、ゾーンの点検結果を全て確定させる
                 npc_progress_search($pdo, $c, $u, $now);
-                /* 報告は現着入電を開くのを待つ（ブルーの指示）。点検が終わっていても、
+                /* 報告は現着入電を開くのを待つ。点検が終わっていても、
                    着信中の隊員入電（現着入電）が残っている間は報告を作成し始めない。
                    入電が完了したら、answer_call が報告予定を作成時間ぶん後ろへずらし、
                    そこから作成時間をかけて報告が送られる。入電が無い案件は待たない */
@@ -1313,7 +1312,7 @@ function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
                 $pdo->prepare("UPDATE units SET status = 'onscene' WHERE id = ?")->execute([$u['id']]);
             }
         } elseif ($u['status'] === 'returning' && $u['kind'] === 'npc' && $now >= (int)$u['move_start'] + (int)$u['move_eta']) {
-            // 人間隊員の帰所は自動で完了させない。端末の「帰所完了」ボタンで確定する（現着と同じ手動フロー。ブルーの指示）。
+            // 人間隊員の帰所は自動で完了させない。端末の「帰所完了」ボタンで確定する（現着と同じ手動フロー）。
             // 鍵のある物件への転戦が予約されていれば、帰着からそのまま出動フローへつなぐ
             arrive_station($pdo, $u);
         } elseif ($u['status'] === 'accident' && $u['busy_until'] && $now >= (int)$u['busy_until']) {
@@ -1353,8 +1352,8 @@ function advance_step_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg, 
         $c = get_case($pdo, (int)$cid);
         add_signal($pdo, $c, $c['owner_name'], '異常有無：' . ($rep['result'] ?? ''));
         if (!empty($c['unit_id'])) {
-            // 帰投は管制員の指示ではなく隊員の操作として扱う（ブルーの
-            // 指示 2026-12-25）: NPC隊員はボタン押しのラグ付きで予定し、
+            // 帰投は管制員の指示ではなく隊員の操作として扱う: NPC隊員は
+            // ボタン押しのラグ付きで予定し、
             // 処理完了とは切り離す。人間隊員は端末の帰投ボタンを待て
             // ない（案件が閉じると押せなくなる）ため、その場で隊員名義
             $uu = get_unit($pdo, (int)($c['unit_id']));
@@ -1428,7 +1427,7 @@ function advance_step_7_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg
 
 function advance_step_7_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg, int $dt): void
 {
-    // 7.7) 通報後の緊急隊対応（ブルーの指示 2026-12-26: 110に続き119も）:
+    // 7.7) 通報後の緊急隊対応（110に続き119も）:
     //      通報した隊員は、到着した隊（警察官／消防隊／救急隊）と合流し、
     //      共同対応が終わってから帰投する。到着予定が来たら合流の信号、
     //      対応終了予定が来たら終了の信号を残し、承認済みの案件はここで
@@ -1623,7 +1622,7 @@ function advance_world(PDO $pdo, bool $force = false): void
 
 function find_free_npc_unit(PDO $pdo, array $case, ?float &$trueDist = null): ?array
 {
-    // 待機中だけでなく帰投中の隊も候補にする（帰投中でも別現場へ呼べる。ブルーの確認）
+    // 待機中だけでなく帰投中の隊も候補にする（帰投中でも別現場へ呼べる）
     $stmt = $pdo->prepare("SELECT u.*, s.lat AS s_lat, s.lng AS s_lng FROM units u JOIN stations s ON s.id = u.station_id "
         . "WHERE u.shift_id = ? AND u.kind = 'npc' AND u.status IN ('standby','returning')");
     $stmt->execute([$case['shift_id']]);

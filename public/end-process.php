@@ -1,5 +1,5 @@
 <?php
-// 勤務終了専用ページ（ブルーの指示による）。
+// 勤務終了専用ページ。
 // 管制コンソールには通常モードの「勤務を終える」ボタンを置かないため、
 // 勤務を止めるときはこのファイルへブラウザでアクセスする。
 // アクセスした時点で勤務を終了し、勤務記録サマリを表示する（ボタン・確認操作なし）。
@@ -51,7 +51,7 @@ function join_counts(array $obj): string
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<script>/* 右クリック禁止（ブルーの指示） */
+<script>/* 右クリック禁止 */
 document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -221,7 +221,7 @@ function ringTick() {
 }
 setInterval(ringTick, 1600);
 
-/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする（ブルーの指摘）。
+/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする。
    再描画の前後で対象要素の scrollTop を保持する。mode 'prepend' は先頭に増える一覧用で、
    スクロール中は増えた高さ分を足して、同じ内容を見続けられるようにする */
 function keepScroll(sel, fn, mode) {
@@ -267,7 +267,7 @@ function refresh() {
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();
         /* 対応パネルの入力欄（異常有無の概要など）にフォーカスがある間は詳細を再描画しない
-           （ブルーの指摘: 3秒ポーリングの再描画で入力欄が作り直され、キーボードが引っ込むため。
+           （3秒ポーリングの再描画で入力欄が作り直され、キーボードが引っ込むため。
            下書きは formMemo で保持されるが、フォーカスまでは守れないので描画ごと止める） */
         if (selCase && !editableFocusWithin($('action-panel'))) loadDetail(selCase, true);
         pumpDetailCache();

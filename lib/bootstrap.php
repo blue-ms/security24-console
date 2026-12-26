@@ -36,7 +36,7 @@ function start_app_session(): void
     session_start();
 }
 
-/* キャッシュ保存の禁止（ブルーの指示）。全エントリポイント共通で HTTP ヘッダーを送る。
+/* キャッシュ保存の禁止。全エントリポイント共通で HTTP ヘッダーを送る。
    画面側にも meta http-equiv を入れてあるが、効くのはこちらのヘッダー。
    静的アセット（CSS/JS）は Service Worker の版数管理キャッシュが更新手段のため対象外 */
 function send_no_cache_headers(): void

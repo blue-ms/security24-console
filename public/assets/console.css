@@ -248,7 +248,7 @@ body {
 .kind-chip.jokin { background: var(--blue-bg); color: var(--blue); }
 .kind-chip.ouen { background: var(--green-bg); color: var(--green); }
 .console[data-view="stations"] .station-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-/* 待機所詳細は独立した画面で出す（一覧で選ぶと遷移する。ブルーの指示） */
+/* 待機所詳細は独立した画面で出す（一覧で選ぶと遷移する） */
 .console[data-view="station"] { grid-template-columns: minmax(0, 1fr) 350px; }
 .console[data-view="station"] .col-left { display: none; }
 .console[data-view="station"] .panel-props, .console[data-view="station"] .panel-zone, .console[data-view="station"] .panel-map, .console[data-view="station"] .panel-stations { display: none; }
@@ -805,7 +805,7 @@ body {
 /* （旧）ライトモードで予防派遣プルダウンだけコントラストを強めていた指定は、
    プルダウンのスタイル統一（末尾の統一ブロック）に合わせて廃止した。
    開いたリスト（option）の地と文字は下の共通指定で明示する */
-/* プルダウンの開いたリストは全セレクト共通で配色を明示する（ブルーの指示で予防派遣以外にも拡大）。
+/* プルダウンの開いたリストは全セレクト共通で配色を明示する（予防派遣以外にも拡大）。
    ライトモードで選択中の行の文字が白くなって読めない問題への対処として、
    選択行はグレーの帯＋濃い文字で示す。Chrome系では option の背景色が効かないため
    box-shadow の inset で帯を描く方法を併用する（Firefoxでは背景色がそのまま効く） */
@@ -887,7 +887,7 @@ body.world-paused .faceplate { box-shadow: inset 0 -3px 0 var(--amber); }
 .summary-kv { display:grid; grid-template-columns:130px 1fr; gap:4px 10px; font-size:13px; margin-top:10px; }
 .summary-kv dt { color:var(--ink-dim); } .summary-kv dd { margin:0; }
 
-/* ---------- プルダウンのスタイル統一（ブルーの指示） ----------
+/* ---------- プルダウンのスタイル統一 ----------
    ヘッダーの「拠点」セレクト（.face-ctl select）の体裁に、コンソールの全プルダウンを合わせる。
    余白・文字サイズ・角丸・高さを共通化する。地と文字は置かれる面に合わせてテーマ色を使う
    （ヘッダーのフェイスプレート上だけは従来どおり半透明の専用色を維持する） */
@@ -901,7 +901,7 @@ body.world-paused .faceplate { box-shadow: inset 0 -3px 0 var(--amber); }
   outline: 2px solid var(--blue); outline-offset: 0; border-color: var(--blue);
 }
 
-/* ---------- プルダウンのポップアップ配色（ブルーの指摘「カーソル選択時に文字が白くなる」への対処） ----------
+/* ---------- プルダウンのポップアップ配色（「カーソル選択時に文字が白くなる」への対処） ----------
    開いたリスト（ポップアップ）はブラウザ/OS の配色（color-scheme）で描かれる。
    これまで color-scheme を指定していなかったため、OS がダーク設定だと
    アプリがライトモードでもポップアップ側はダーク前提の白系文字になり、

@@ -108,7 +108,7 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
         $sql .= ' AND p.station_id = ?';
         $args[] = $stationId;
     }
-    // 区切り（ブルーの指示 2026-12-24）: 未完了の案件は全件残し、完了分だけ
+    // 区切り: 未完了の案件は全件残し、完了分だけ
     // 直近300件に区切る。新しい順の一律300件だと、長勤務のときに古い未完了
     // 案件（長距離の対応中など）が一覧から落ちてしまうため
     $openSql = $sql . " AND c.state != 'closed'";
@@ -119,7 +119,7 @@ function fetch_cases(PDO $pdo, int $shiftId, ?int $stationId = null): array
 }
 
 /* ---------- 施解錠リスト（計画業務） ----------
-   発報（案件）とは別の計画業務の台帳（ブルーの発案 2026-12-24。計画
+   発報（案件）とは別の計画業務の台帳（計画
    システムの試案）。朝6時に、その日の「解錠時間＋施錠時間」のペアが
    まとめて立つ。リストの送付は管制員全般の仕事（人間・NPCとも）で、
    送付されたら管轄待機所のNPC隊員が自律的に2回の出向（解錠／施錠）で
@@ -188,7 +188,7 @@ function npc_send_lock_duties(PDO $pdo, array $shift, int $now): void
 
 /* 施解錠の出向を開始する（隊員1名分）。NPC隊員は現地作業まで自動で進む
    （search_end に作業終了時刻を入れる）。人間隊員は端末のボタンで進めるため
-   search_end は入れない（ブルーの指示 2026-12-25: 端末でも施解錠を扱う） */
+   search_end は入れない（端末でも施解錠を扱う） */
 function begin_lock_visit(PDO $pdo, array $duty, array $u, string $phase, int $now, bool $autoWork): void
 {
     $prop = get_property($pdo, (int)((int)$duty['property_id']));
@@ -235,8 +235,7 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
         if ($u['duty_phase'] === 'unlock') {
             $pdo->prepare("UPDATE lock_duties SET state = 'unlocked', unlock_unit = ?, unlock_done_at = ? WHERE id = ?")
                 ->execute([(string)$u['label'], $now, (int)$d['id']]);
-            // 解錠が終わったら隊員が管制へ電話する（ブルーの指示 2026-12-26:
-            // 施解錠の両方で電話させる。仕組みは施錠完了の入電と同じ）
+            // 解錠が終わったら隊員が管制へ電話する（// 施解錠の両方で電話させる。仕組みは施錠完了の入電と同じ）
             $callText = strtr(pick(UNLOCK_DONE_CALLS), [
                 '{unit}' => (string)$u['label'], '{prop}' => (string)$d['prop_name'], '{place}' => (string)$d['place'],
             ]);
@@ -245,7 +244,7 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
         } else {
             $pdo->prepare("UPDATE lock_duties SET state = 'done', lock_unit = ?, lock_done_at = ? WHERE id = ?")
                 ->execute([(string)$u['label'], $now, (int)$d['id']]);
-            // 施錠が終わったら隊員が管制へ電話する（ブルーの指示 2026-12-26）。
+            // 施錠が終わったら隊員が管制へ電話する。
             // 宛先は決めず、管制員の誰かが出る。出た管制員だけが内容を聞く
             $callText = strtr(pick(LOCK_DONE_CALLS), [
                 '{unit}' => (string)$u['label'], '{prop}' => (string)$d['prop_name'], '{place}' => (string)$d['place'],
@@ -261,7 +260,7 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
 }
 
 /* 施錠完了の入電へのNPC管制員の応答: 着信から少し経っても人間管制員が
-   誰も出なければ、NPC管制員の誰かが出る（ブルーの指示 2026-12-26）。
+   誰も出なければ、NPC管制員の誰かが出る。
    応答はその卓の中で完結し、内容は他の管制員には聞こえない */
 function npc_answer_lock_calls(PDO $pdo, array $shift, int $now, int $spd): void
 {
@@ -434,7 +433,7 @@ function fetch_calls(PDO $pdo, int $shiftId, int $userId, string $userLabel = ''
 {
     // 案件に紐づく入電は担当管制員の卓だけに出す。施解錠完了の入電
     // （kind='lock'/'unlock'、案件なし）は全管制員の卓で鳴らし、出た
-    // 管制員の卓にだけ残す（ブルーの指示 2026-12-26）
+    // 管制員の卓にだけ残す
     $stmt = $pdo->prepare(
         "SELECT cc.* FROM console_calls cc LEFT JOIN cases c ON c.id = cc.case_id "
         . "WHERE cc.shift_id = ? AND cc.state != 'closed' AND cc.kind != 'customer' "
@@ -544,7 +543,7 @@ function property_detail_data(PDO $pdo, array $prop, int $now): array
         ],
         'zone_states' => array_values($zoneStates),
         'history' => $history,
-        // 鍵の貸出記録（この物件・この勤務分。発報の有無にかかわらず残す。ブルーの指示）
+        // 鍵の貸出記録（この物件・この勤務分。発報の有無にかかわらず残す）
         'key_loans' => fetch_property_key_loans($pdo, $prop),
     ];
 }

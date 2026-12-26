@@ -115,7 +115,7 @@ function route_report_action(PDO $pdo, array $user, int $now): void
     if ($status === 'ok' && $coords) {
         /* 受令後に取得できた道路ルートを、移動中の隊員にもその場で反映する。
            従来は保持（キャッシュ）にしか入らず、その隊員の地図では直線のまま、
-           ルートが効くのは次回以降の同じペアの出動からだった（ブルーの確認への対応）。
+           ルートが効くのは次回以降の同じペアの出動からだった。
            帰投中は同じ経路の逆向きを入れる。移動の進捗・到着予定は変えない */
         $enc = json_encode($coords, JSON_UNESCAPED_UNICODE);
         $encRev = json_encode(array_reverse($coords), JSON_UNESCAPED_UNICODE);

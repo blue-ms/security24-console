@@ -62,7 +62,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
                 }
             }
             $out['area_cases'] = array_map(fn($c) => case_summary($c, $now), fetch_cases($pdo, (int)$shift['id'], (int)$unit['station_id']));
-            // 全体の事案情報も端末で見られるようにする（ブルーの指示）。要約のみ・閲覧のみ
+            // 全体の事案情報も端末で見られるようにする。要約のみ・閲覧のみ
             $out['all_cases'] = array_map(fn($c) => case_summary($c, $now), fetch_cases($pdo, (int)$shift['id']));
             $stmt = $pdo->prepare('SELECT id, name, addr FROM properties WHERE station_id = ? ORDER BY name');
             $stmt->execute([$unit['station_id']]);
@@ -73,7 +73,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             $stmt = $pdo->prepare('SELECT COUNT(*) FROM key_loans WHERE shift_id = ? AND station_id = ? AND back_at IS NULL');
             $stmt->execute([$shift['id'], $unit['station_id']]);
             $out['keys_out_count'] = (int)$stmt->fetchColumn();
-            // 自待機所の施解錠リスト（端末でも扱える。ブルーの指示 2026-12-25）
+            // 自待機所の施解錠リスト（端末でも扱える）
             $out['lock_duties'] = fetch_lock_duties_for_station($pdo, (int)$shift['id'], (int)$unit['station_id']);
         }
         json_out($out);
@@ -149,7 +149,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             }
             $pdo->prepare('INSERT INTO key_loans (shift_id, station_id, property_id, key_label, borrower, unit_label, out_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
                 ->execute([$shift['id'], $unit['station_id'], $prop['id'], key_label_for($prop), $borrower, $unit['label'], $now]);
-            // 手動の出納操作も信号履歴に残す（ブルーの指示）。信号は案件に紐づくため、
+            // 手動の出納操作も信号履歴に残す。信号は案件に紐づくため、
             // その物件で対応中の案件がある場合にその案件の履歴へ記録する
             $kc = active_case_for_property($pdo, (int)$shift['id'], (int)$prop['id']);
             if ($kc) {
@@ -171,7 +171,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             }
             json_out(['ok' => true]);
         }
-        case 'duty_depart': { // 施解錠への出向（端末の施解錠リストから。ブルーの指示 2026-12-25）
+        case 'duty_depart': { // 施解錠への出向（端末の施解錠リストから）
             if (($unit['status'] ?? '') !== 'standby' || !empty($unit['case_id']) || !empty($unit['duty_id'])) {
                 throw new RuntimeException('待機中のみ出向できます');
             }
@@ -253,7 +253,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             if ($case) {
                 $pdo->prepare('UPDATE cases SET msg_viewed = 1 WHERE id = ?')->execute([$case['id']]);
                 // メッセージ確認が済んだら鍵の出納の予定を立てる（確認と出納は同時ではない。
-                // 確認→出納→出発の順で、それぞれにラグがある。ブルーの指示。
+                // 確認→出納→出発の順で、それぞれにラグがある。
                 // 予防派遣は出納の手順を持たないため対象外）
                 if ($unit && ($unit['status'] ?? '') === 'keyout' && ($case['state'] ?? '') === 'dispatched' && ($case['type'] ?? '') !== 'patrol') {
                     schedule_key_checkout($pdo, $unit);
@@ -435,7 +435,7 @@ function officer_action(PDO $pdo, array $user, string $action, int $now): void
             add_signal($pdo, $case, $unit['label'], '処理完了');
             json_out(['ok' => true]);
         }
-        case 'preventive': { // 予防派遣: 行き先は隊員が選ぶ（未選択では出動できない）。帰投中からも可（ブルーの指示）
+        case 'preventive': { // 予防派遣: 行き先は隊員が選ぶ（未選択では出動できない）。帰投中からも可
             if (!in_array($unit['status'], ['standby', 'returning'], true)) {
                 throw new RuntimeException('待機中または帰投中のみ予防派遣できます');
             }

@@ -36,7 +36,7 @@ var SND = true;
 var AC = null, alarmTimer = null;
 var tmap = null, mapMarkers = [], followMe = true;
 /* 実GPS（端末の実測を使うときだけ watch し、サーバーへ送る） */
-/* GPS設定は端末に保持する（ブルーの指示）。基本は実GPSを優先し、
+/* GPS設定は端末に保持する。基本は実GPSを優先し、
    切り替えたらその設定を localStorage に残して次回も引き継ぐ */
 var gpsMode = 'real';       // 'sim' | 'real'（デフォルトは実GPS）
 try { gpsMode = localStorage.getItem('s24t-gps') === 'sim' ? 'sim' : 'real'; } catch (e) {}
@@ -65,8 +65,8 @@ var STATE_LABEL = { standby: '待機中', keyout: '鍵出納中', enroute: '出�
 var CASE_STATE_LABEL = { 'new': '未受付', claimed: '受信確認済み', dispatched: '出動指令済み', arrived: '現着', searching: '検索中', reported: '報告済み', closed: '処理完了' };
 
 /* ================= 報告送信後の電話（やりとり風の読み上げ） =================
-   報告を送信すると、管制と隊員の電話のやりとりを2つの声で読み上げる（ブルーの
-   指示 2026-12-23）。演出のみで、サーバー側の状態は変えない。通知音 OFF の
+   報告を送信すると、管制と隊員の電話のやりとりを2つの声で読み上げる。
+   演出のみで、サーバー側の状態は変えない。通知音 OFF の
    ときは流さない。読み上げが終わったら切る（残りの読み上げは打ち切る） */
 var jaVoicesT = [];
 function pickJaVoicesT() {
@@ -148,7 +148,7 @@ function updateSound() {
     if (ringing) startAlarmSound(); else stopAlarmSound();
 }
 
-/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする（ブルーの指摘）。
+/* ポーリング再描画で内側のスクロール位置が先頭に戻らないようにする。
    再描画の前後で対象要素の scrollTop を保持する */
 function keepScroll(sel, fn) {
     var el = document.querySelector(sel);
@@ -258,7 +258,7 @@ function ensureOwnRoute() {
     });
 }
 function unitProgress(u) {
-    /* 実GPSで進捗を出している隊員は、サーバー計算の実距離ベースの進捗を使う（ブルーの指示） */
+    /* 実GPSで進捗を出している隊員は、サーバー計算の実距離ベースの進捗を使う */
     if (u && u.gps_pos && u.progress != null) return u.progress;
     if (!u || !u.move_start || !u.move_eta) return (u && u.progress != null) ? u.progress : 1;
     return Math.max(0, Math.min(1, (nowSrv() - u.move_start) / u.move_eta));

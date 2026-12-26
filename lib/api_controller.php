@@ -92,7 +92,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             // 入電は宛先の卓（案件の担当管制員）だけが応答できる。他卓宛や、
             // 廃止した物件・契約先からの入電（kind='customer'）は対象にしない。
             // 施解錠完了の入電（kind='lock'/'unlock'、案件なし）だけは例外で、
-            // 全管制員の卓で鳴り、最初に出た管制員が取る（ブルーの指示 2026-12-26）
+            // 全管制員の卓で鳴り、最初に出た管制員が取る
             $isLock = in_array($call['kind'] ?? '', ['lock', 'unlock'], true);
             $callCase = !empty($call['case_id']) ? get_case($pdo, (int)$call['case_id']) : null;
             if (($call['kind'] ?? '') === 'customer'
@@ -106,7 +106,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             if ($upd->rowCount() === 0) {
                 throw new RuntimeException('既に応答されました');
             }
-            // 現着入電を開くのが遅れた場合、報告の作成は入電完了後に始める（ブルーの指示）。
+            // 現着入電を開くのが遅れた場合、報告の作成は入電完了後に始める。
             // 点検が既に終わっているNPC隊員は、ここから作成時間（30〜90秒）をかけて報告する
             if (($call['kind'] ?? '') === 'unit' && $callCase && !empty($callCase['unit_id'])) {
                 $uu = get_unit($pdo, (int)($callCase['unit_id']));
@@ -123,7 +123,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 if ($c) {
                     // 確認の経過（方法）と入電の全文を信号履歴に記録する（正本
                     // confirmIncomingCall の文面: 入電応答＝音声で確認／入電確認＝
-                    // テキストで確認（音声では聞かなかった））。報告の入電は結果も添える
+                    // テキストで確認（音声では聞かなかった）。報告の入電は結果も添える
                     $resultPart = '';
                     if (($call['kind'] ?? '') === 'unit' && !empty($c['report_json'])) {
                         $rep = case_report($c);
@@ -132,7 +132,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                                 . (!empty($rep['summary']) ? ' ' . rtrim((string)$rep['summary'], '。') . '。' : '');
                         }
                     }
-                    // 隊員からの発信は「隊員から入電」と明示する（ブルーの指示）。
+                    // 隊員からの発信は「隊員から入電」と明示する。
                     // 緊急連絡先からの折り返し入電は隊員発信ではないので従来どおり
                     $fromOfficer = in_array($call['kind'] ?? '', ['unit', 'accident'], true);
                     add_signal($pdo, $c, $label,
@@ -199,7 +199,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             bump_state_rev($pdo);
             json_out(['ok' => true]);
         }
-        case 'send_lock_station': { // 待機所単位の一括送付（リストは待機所単位で扱う。ブルーの指示 2026-12-25）
+        case 'send_lock_station': { // 待機所単位の一括送付（リストは待機所単位で扱う）
             $shift = active_shift($pdo);
             if (!$shift) {
                 throw new RuntimeException('勤務がありません');

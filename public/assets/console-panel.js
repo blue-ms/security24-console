@@ -166,7 +166,7 @@ function renderAction(keepForm) {
         if (c.type === 'set') {
             /* 未セット案件は原則出動の対象ではないが、緊急連絡先への電話が
                不通だった場合と、「退館済みでセットできない」と回答があった
-               場合は出動できる（ブルーの指示 2026-12-24。NPCと同じ）。
+               場合は出動できる（NPCと同じ）。
                それ以外は警戒開始されれば自動で解消する */
             if (c.call_state === 'done' && (String(c.call_outcome || '').indexOf('電話不通') === 0 || String(c.call_outcome || '').indexOf('セットできないとの回答') >= 0)) {
                 html += '<p class="hint" style="margin-bottom:2px"><b>出動指令</b> — 周辺の待機所を近い順に表示。</p>' +
@@ -192,16 +192,16 @@ function renderAction(keepForm) {
         /* 隊員の報告文面は対応パネルには載せない。文面は隊員報告ボックスと信号履歴で確認する */
         html += '<div class="report-box"><div class="rz-head">隊員報告を受信 — ' + esc(c.unit ? c.unit.label : '') + '</div>' +
             '<p>報告の内容は、左列の「隊員報告」ボックスと信号履歴で確認してください。</p></div>' +
-            /* 現場報告の承認（ブルーの指示）: 承認するまで隊員は帰投できず、処理完了もできない */
+            /* 現場報告の承認: 承認するまで隊員は帰投できず、処理完了もできない */
             (c.report_approved_at
                 ? '<p class="hint" style="color:var(--green);font-weight:700">現場報告は承認済みです（' + esc(c.report_approved_by || '') + '／' + clockOf(c.report_approved_at) + '）。</p>'
                 : '<div class="btnrow"><button class="btn primary" id="act-approve" ' + (mine ? '' : 'disabled') + '>現場報告を承認</button></div>');
-            /* 「帰投指示」ボタンは廃止（ブルーの指示）。帰投は隊員が自主的に行うものとし、
+            /* 「帰投指示」ボタンは廃止。帰投は隊員が自主的に行うものとし、
                承認後に端末の「帰投する」から隊員自身が帰投する */
     }
-    /* 異常有無の入力は発報履歴の下に置く（ブルーの指示）。
+    /* 異常有無の入力は発報履歴の下に置く。
        処理完了ボタンも入力の下に続ける。
-       鍵の受領状況は専用の鍵ビューへ移した（ブルーの指示 2026-12-26） */
+       鍵の受領状況は専用の鍵ビューへ移した */
     html += propDetailHtml(c);
     if (c.state === 'claimed' || c.state === 'dispatched' || c.state === 'arrived' || c.state === 'searching' || c.state === 'reported') {
         html += opRecordBoxHtml(c, mine);
@@ -219,7 +219,7 @@ function candidateUnits(c) {
     return us.slice(0, 10);
 }
 /* 待機所単位の出動指令ボタン「出動指令（○○待機所）」を近い順に上位3待機所ぶん並べる。
-   出動指令はこのボタンだけで行う（ブルーの明示指示により、正本の隊ボタン（unit-pick）
+   出動指令はこのボタンだけで行う（正本の隊ボタン（unit-pick）
    による個別指令は外した）。候補隊員を待機所単位に畳む考え方は正本 admin.html の
    candidateStations（周辺待機所の上位3件表示）と同じ。押すと、その待機所の最も近い
    待機中の隊へ出動指令する。待機中の隊がいない待機所はボタンを無効化する */
@@ -260,7 +260,7 @@ function wirePropButtons(c, mine) {
 function wireAction(c, mine) {
     var bind = function (id, fn) { var e = $(id); if (e) e.addEventListener('click', fn); };
     bind('act-ack', function () {
-        /* 受信確認が成功したら詳細画面へ飛ぶ（ブルーの指示） */
+        /* 受信確認が成功したら詳細画面へ飛ぶ */
         ensureAudio();
         api({ action: 'claim', case_id: c.id }).then(function (r) {
             if (!r.ok) { alert(r.error || 'エラー'); refresh(); return; }
@@ -378,11 +378,11 @@ function renderLog() {
 /* ================= 入電パネル =================
    着信中は本文・報告内容を一切出さない（誰から・どの物件かだけ。種別ラベルも出さない）。
    入電は開いたら（応答したら）パネルから消える。開いた後の表示は置かない
-   （ブルーの指示）。内容は信号履歴に記録される。 */
+   。内容は信号履歴に記録される。 */
 function renderCalls() {
     var panel = $('incoming-panel');
     if (!S) { panel.hidden = true; return; }
-    /* 入電は開いたらパネルから消える（ブルーの指示: 開いた後の「閉じる」ボタン付きの
+    /* 入電は開いたらパネルから消える（開いた後の「閉じる」ボタン付きの
        表示は要らない）。内容は信号履歴に記録される */
     var calls = (S.calls || []).filter(function (cl) { return cl.state === 'ringing'; });
     if (!calls.length) { panel.hidden = true; return; }

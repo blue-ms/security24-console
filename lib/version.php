@@ -4,5 +4,5 @@
 // スキーマを変更したら SCHEMA_VERSION を上げ、migrations/ に
 // NNNN_内容.sql を追加する（手順は README「更新手順」参照）。
 
-const APP_VERSION = '0.39.2';
+const APP_VERSION = '0.39.3';
 const SCHEMA_VERSION = 18;

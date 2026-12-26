@@ -189,9 +189,9 @@ function selectionLatLng() {
     if (detail && detail.prop_lat != null) return [detail.prop_lat, detail.prop_lng];
     return null;
 }
-/* 事案や物件を選んだ状態で地図を出したら、その場所へズームする（ブルーの指示）。
+/* 事案や物件を選んだ状態で地図を出したら、その場所へズームする。
    地図を開く操作のときだけ寄せる。ポーリングの再描画では視点を動かさない。
-   ズーム具合は、最寄りの待機所からのルートが見える範囲に合わせる（ブルーの指示）:
+   ズーム具合は、最寄りの待機所からのルートが見える範囲に合わせる:
    物件と最寄り待機所の両方が収まるように寄せ、近すぎる場合は上限を付ける */
 function zoomToSelection() {
     if (!map) return;
@@ -250,7 +250,7 @@ function renderMap() {
                 line.bindTooltip(esc(u.label) + (isAcc ? ' 活動不可' : isRet ? ' 帰投中' : ' → ' + (c ? esc(c.prop_name) : '')) + ' ' + Math.round((u.progress || 0) * 100) + '%' + (isRoad ? '（道路）' : '（直線）'), { permanent: false, direction: 'center', className: 'dist-tip' });
             }
             var lat = u.lat, lng = u.lng;
-            /* 待機中と出納中は待機所の真上に重ねて出す（ブルーの決定 2026-12-26。
+            /* 待機中と出納中は待機所の真上に重ねて出す（
                以前は正本のオフセット表で少し横へずらしていた） */
             var icon = L.divIcon({ className: 'munit-wrap', html: '<div class="' + unitMarkerClass(u) + '"><span>' + esc(u.label) + '</span></div>', iconSize: [48, 22], iconAnchor: [24, 11] });
             L.marker([lat, lng], { icon: icon }).addTo(mapLayers.units).bindTooltip(u.label + '（' + unitStatusLabel(u.status) + '）');

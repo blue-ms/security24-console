@@ -5,7 +5,7 @@ function renderHeader() {
     var on = !!(S && S.shift);
     var trainingShift = !!(on && S.shift.mode === 'training');
     $('btn-shift').textContent = on ? '勤務を終える' : '勤務開始';
-    /* 通常（管制）モードでは「勤務を終える」を出さない（ブルーの指示）。
+    /* 通常（管制）モードでは「勤務を終える」を出さない。
        訓練モードでは従来どおり表示し、速度調整も訓練モードでのみ出す（正本と同じ出し分け） */
     $('btn-shift').hidden = on && !trainingShift;
     $('speed-ctl').hidden = !trainingShift;
@@ -308,7 +308,7 @@ function renderAlarms() {
             var c = (S.cases || []).find(function (x) { return x.id === selCase; });
             if (c) logCaseId = c.id;
             renderAlarms(); loadDetail(selCase, false);
-            $('view-detail').click(); // 事案を選んだら詳細画面へ飛ぶ（ブルーの指示）
+            $('view-detail').click(); // 事案を選んだら詳細画面へ飛ぶ
         });
     });
     listEl.scrollTop = keepScroll;
@@ -359,7 +359,7 @@ function renderProps() {
             propDetail = null;
             renderProps(); renderZone();
             loadPropertyDetail(selPropId);
-            $('view-detail').click(); // 物件一覧で選んだら詳細画面へ飛ぶ（ブルーの指示）
+            $('view-detail').click(); // 物件一覧で選んだら詳細画面へ飛ぶ
         });
     });
 }
@@ -410,7 +410,7 @@ function renderZone() {
     var rows2 = (detail.zones || []).map(function (z, i) {
         var alm = z.name === detail.zone_name || z.name === detail.double_zone_name;
         /* 点検状況: 隊員が端末で点検した結果は報告の下書きに逐次保存されているので、
-           検索中でもここでライブに読める（ブルーの確認への対応。従来は発報の有無だけだった） */
+           検索中でもここでライブに読める（従来は発報の有無だけだった） */
         var chk = detail.report && detail.report.zones ? detail.report.zones[i] : null;
         var chkTxt;
         if (!chk) chkTxt = (detail.state === 'arrived' || detail.state === 'searching') ? '未点検' : '―';
@@ -426,7 +426,7 @@ function renderZone() {
 
 /* ================= 待機所・隊員 ================= */
 /* ================= 管制員一覧 ================= */
-/* 待機所カードと同じ形式で出す（ブルーの指示）: 1人1カード、担当中の
+/* 待機所カードと同じ形式で出す: 1人1カード、担当中の
    案件は待機所カードの隊員LEDと同じ並びで色ドットにする。担当の最大値
    （キャパ）は表示しない */
 function renderOps() {
@@ -436,7 +436,7 @@ function renderOps() {
     $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名') : '—';
     if (!list.length) { box.innerHTML = '<div class="empty-note">管制員がいません</div>'; return; }
     /* 常勤／応援は順序やグループで分けず、各カードにタグで付ける
-       （ブルーの指示。NPC管制員=常勤、人間管制員=応援） */
+       （NPC管制員=常勤、人間管制員=応援） */
     box.innerHTML = list.map(function (c) {
         var mine = S.me && c.label === S.me.label;
         var sel = selOp && selOp.kind === c.kind && selOp.label === c.label;
@@ -505,13 +505,13 @@ function renderLocks() {
     if (sendAll) sendAll.disabled = pending === 0;
     if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">本日の施解錠リストはありません。</p>'; return; }
     var stateNames = { pending: '未送付', sent: '送付済み', unlocked: '解錠済み', done: '施錠済み' };
-    /* 解錠・施錠は実際に処理した時刻を添える（ブルーの指示 2026-12-26） */
+    /* 解錠・施錠は実際に処理した時刻を添える */
     var stateText = function (d) {
         if (d.state === 'unlocked') return '解錠済み' + (d.unlock_done_at ? ' ' + hmOf(d.unlock_done_at) : '');
         if (d.state === 'done') return '施錠済み' + (d.lock_done_at ? ' ' + hmOf(d.lock_done_at) : '');
         return stateNames[d.state] || d.state;
     };
-    /* リストは待機所単位で扱う（ブルーの指示 2026-12-25）: 待機所ごとにまとめて
+    /* リストは待機所単位で扱う: 待機所ごとにまとめて
        表示し、待機所単位の一括送付もできるようにする（全体の一括送付は従来どおり） */
     var groups = [], byStation = {};
     list.forEach(function (d) {
@@ -542,7 +542,7 @@ function renderLocks() {
 var locksSendAllBtn = $('locks-send-all');
 if (locksSendAllBtn) locksSendAllBtn.addEventListener('click', function () { act({ action: 'send_lock_all' }); });
 
-/* ================= 鍵状況一覧（別画面。ブルーの指示 2026-12-26） =================
+/* ================= 鍵状況一覧（別画面） =================
    以前は対応パネルの中に出していた鍵の受領状況を、専用のビューへ移した */
 function renderKeys() {
     var box = $('keys-list');
@@ -570,7 +570,7 @@ function renderStations() {
     var sts = (S.stations || []).filter(function (s) { return !persp || s.id === persp; });
     /* 管轄内発報＝この待機所の管轄物件の未完了案件数／対応中＝この待機所の隊員が対応中の案件数。別々に数える */
     var jurisOf = function (s) { return (S.cases || []).filter(function (c) { return c.state !== 'closed' && c.type !== 'patrol' && c.prop_station_id === s.id; }).length; };
-    /* 「発報中のみ」を押したら待機所一覧も、管轄内に発報がある待機所だけに絞る（ブルーの指示。物件リストと同じトグル） */
+    /* 「発報中のみ」を押したら待機所一覧も、管轄内に発報がある待機所だけに絞る（物件リストと同じトグル） */
     if (alarmOnly) sts = sts.filter(function (s) { return jurisOf(s) > 0; });
     $('station-summary').textContent = S.shift ? sts.length + 'か所' : '—';
     $('station-grid').innerHTML = sts.map(function (s) {

@@ -54,8 +54,7 @@ function render() {
         $('msg-dialog-case').textContent = c.type_label + ' ― ' + c.prop_name;
         dlg.classList.remove('hidden');
     } else { dlg.classList.add('hidden'); }
-    /* 入力欄にフォーカスがある間は、その画面の再描画を止める（ブルーの指摘:
-       3秒ポーリングの再描画で入力欄が作り直され、モバイルのキーボードが引っ込んでしまうため。
+    /* 入力欄にフォーカスがある間は、その画面の再描画を止める（3秒ポーリングの再描画で入力欄が作り直され、モバイルのキーボードが引っ込んでしまうため。
        下書き自体は保持されるが、フォーカスとキーボードは守れないので描画ごと止める） */
     if (view === 'case') { if (!viewHasEditableFocus('view-case')) keepScroll('#view-case .siglog', renderCase); }
     if (view === 'map') { renderMap(); keepScroll('#units-list', renderUnits); }
@@ -123,7 +122,7 @@ function zonesHtml(c) {
         var factCls = !done ? '' : (sel.result === '異常なし' ? 'ok' : (sel.result === '誤報' ? 'false' : 'bad'));
         var factTxt = !done ? '' : (sel.result === '異常あり' ? '異常あり：' + esc(sel.detail || '') + (sel.cause ? '（原因：' + esc(sel.cause) + '）' : '')
             : (sel.result === '誤報' ? '誤報（原因：' + esc(sel.cause || '') + '）' : '異常なし'));
-        /* 確定済みのゾーンにも「修正」ボタンを置く（報告を送るまで直せる。ブルーの指示） */
+        /* 確定済みのゾーンにも「修正」ボタンを置く（報告を送るまで直せる） */
         var right = inspecting === i ? '<span class="zfact" style="color:var(--ink-dim)">選択中</span>'
             : done ? '<span class="zfact ' + factCls + '">' + factTxt + '</span> <button type="button" data-zone-edit="' + i + '">修正</button>'
                 : '<button type="button" data-zone="' + i + '">点検</button>';
@@ -205,7 +204,7 @@ function siglogHtml(c) {
     }).join('') + '</div>';
 }
 
-/* 帰投中: 進捗と「帰所完了」ボタン（現着と同じ85%／実GPSルール。ブルーの指示で新設） */
+/* 帰投中: 進捗と「帰所完了」ボタン（現着と同じ85%／実GPSルール。新設） */
 function returningHtml(u) {
     var p = Math.floor(unitProgress(u) * 100);
     var canDone = gpsMode === 'real' || p >= 85;
@@ -222,7 +221,7 @@ function bindArriveHome() {
 
 /* ================= 施解錠（計画業務） =================
    リストはコンソールから送付され、出向・現着・作業完了・帰所完了は
-   案件と同じ手動フローで隊員が進める（ブルーの指示 2026-12-25） */
+   案件と同じ手動フローで隊員が進める */
 function renderDuty(area) {
     var u = S.unit;
     var d = (S.lock_duties || []).filter(function (x) { return x.id === u.duty_id; })[0];
@@ -283,7 +282,7 @@ function renderCase() {
     if (u.status === 'returning') stepIdx = 4;
     var html = '<section class="card"><h2>' + (isPatrol ? '予防派遣' : '対応中：' + esc(c.type_label)) + '</h2>' +
         stepsHtml(stepIdx, isPatrol) + detailTable(c) +
-        /* 受令した案件の詳細からも物件情報（発報履歴）へ行けるようにする（ブルーの確認） */
+        /* 受令した案件の詳細からも物件情報（発報履歴）へ行けるようにする */
         (c.property_id ? '<div class="btn-row"><button class="btn" type="button" id="btn-open-prop-own">この物件の詳細を見る</button></div>' : '');
     if (c.is_double && c.double_zone_name) {
         html += '<div class="dbl-panel"><div class="dbl-title">二重警報（追加発報）</div><div>' +
@@ -294,7 +293,7 @@ function renderCase() {
             esc(c.notice.title || '') + ' ― ' + esc(c.notice.from || '') + '<br>' + esc(c.notice.body || '') + '</div></div>';
     }
     if (u.status === 'keyout') {
-        /* 鍵の出納中（ブルーの指示）: 出納が終わるまで出発しない。鍵のない物件はその旨を出す。
+        /* 鍵の出納中: 出納が終わるまで出発しない。鍵のない物件はその旨を出す。
            状態名と重なる説明文は置かない */
         html += (c.prop_has_key === 0
                 ? '<div class="kv"><span class="k">鍵</span><span class="v">なし</span></div>'
@@ -324,7 +323,7 @@ function renderCase() {
         } else if (u.status === 'returning') {
             html += returningHtml(u);
         } else if (c.report_approved_at) {
-            /* 承認されたら端末から帰投できる（ブルーの指示: 承認されないと帰投できない） */
+            /* 承認されたら端末から帰投できる（承認されないと帰投できない） */
             html += '<p class="note" style="color:var(--green);font-weight:700">現場報告が承認されました（' + esc(c.report_approved_by || '') + '）。</p>' +
                 '<button class="btn primary" id="btn-return-self" type="button">帰投する</button>';
         } else {
@@ -405,7 +404,7 @@ function bindCaseButtons(c) {
 /* 待機中（自分の事案なし）: 予防派遣の行き先選択＋管轄内の事案一覧 */
 function renderCaseIdle(area) {
     /* 案件が閉じた後も帰投中なら、帰所完了ボタンをここに出す。
-       帰投中からも予防派遣に出られる（ブルーの指示）ため、巡回点検のボタンも併せて出す */
+       帰投中からも予防派遣に出られるため、巡回点検のボタンも併せて出す */
     if (S.unit && S.unit.status === 'returning' && !patrolPick) {
         area.innerHTML = '<section class="card"><h2>帰投中</h2>' + returningHtml(S.unit) +
             '<button class="btn" id="btn-patrol" type="button">予防派遣（巡回点検）</button></section>';
@@ -434,7 +433,7 @@ function renderCaseIdle(area) {
     var html = '<section class="card"><h2>待機中</h2>' +
         '<p style="margin:0">管制からの指令を待っています。担当エリア：' + esc(S.station_name || '') + '（' + (S.area_properties || []).length + '物件）</p>' +
         '<button class="btn" id="btn-patrol" type="button">予防派遣（巡回点検）</button></section>';
-    /* 発報一覧は「管内／全体」の切り替え式（デフォルトは管内。ブルーの指示） */
+    /* 発報一覧は「管内／全体」の切り替え式（デフォルトは管内） */
     html += '<section class="card"><h2>発報一覧</h2>' +
         '<div class="seg" role="group" aria-label="発報一覧の範囲" style="margin-bottom:8px">' +
         '<button type="button" id="scope-area"' + (caseListScope === 'area' ? ' class="on"' : '') + '>管内</button>' +
@@ -477,7 +476,7 @@ function renderCaseOverview(area) {
         ['管轄', (S.unit && x.prop_station_id != null) ? (x.prop_station_id === S.unit.station_id ? '自待機所' : '他待機所') : '―'],
         ['担当管制員', esc(x.owner_name || '―')], ['担当隊員', esc(x.unit_label || '―')]
     ];
-    /* 信号履歴も事案詳細から見られるようにする（ブルーの指示）。
+    /* 信号履歴も事案詳細から見られるようにする。
        一覧の要約には信号が含まれないため、開いたときにサーバーから取得する */
     var sigHtml;
     var cached = caseSignals[x.id];
