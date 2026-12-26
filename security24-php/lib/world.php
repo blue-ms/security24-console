@@ -1407,11 +1407,17 @@ function advance_step_7_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg
         if ($now < (int)$row['v']) {
             continue;
         }
-        $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
         $uu = get_unit($pdo, (int)((int)$suffix));
         if (!$uu || $uu['status'] !== 'reported' || empty($uu['case_id'])) {
+            $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
             continue;
         }
+        if (emergency_pending($pdo, (int)$uu['case_id'])) {
+            // 承認後に管制員が110/119を通報した案件は、緊急隊の対応が
+            // 終わるまで帰投を保留する（予定キーは残し、対応終了後に進む）
+            continue;
+        }
+        $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
         $rc = get_case($pdo, (int)$uu['case_id']);
         if ($rc) {
             send_unit_returning($pdo, $rc, $uu['label'], '帰投 ― ' . $uu['label']);
