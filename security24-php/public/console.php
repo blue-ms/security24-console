@@ -84,7 +84,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     <button class="view-btn" id="view-stations" aria-pressed="false">待機所・隊員</button>
     <button class="view-btn" id="view-ops" aria-pressed="false">管制員</button>
     <button class="view-btn" id="view-locks" aria-pressed="false">施解錠</button>
-    <button class="view-btn" id="view-keys" aria-pressed="false">鍵</button>
+    <button class="view-btn" id="view-keys" aria-pressed="false">鍵管理</button>
   </div>
   <div class="prop-filter" role="group" aria-label="物件の地域絞り込み">
     <label for="area-filter">物件絞込</label>
