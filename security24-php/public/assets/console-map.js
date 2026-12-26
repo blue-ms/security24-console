@@ -250,16 +250,8 @@ function renderMap() {
                 line.bindTooltip(esc(u.label) + (isAcc ? ' 活動不可' : isRet ? ' 帰投中' : ' → ' + (c ? esc(c.prop_name) : '')) + ' ' + Math.round((u.progress || 0) * 100) + '%' + (isRoad ? '（道路）' : '（直線）'), { permanent: false, direction: 'center', className: 'dist-tip' });
             }
             var lat = u.lat, lng = u.lng;
-            var st = stById[u.station_id];
-            if ((u.status === 'standby' || u.status === 'keyout') && st && lat === st.lat && lng === st.lng) {
-                /* 待機中と出納中は、正本どおり待機所マーカーの少し横に出す（表示だけの
-                   ずらしで、位置計算には影響させない）。ずらし先は隊員番号ごとに変える
-                   （正本 unitDisplayPos のオフセット表） */
-                var offs = [[0.0016, 0.0022], [0.0029, -0.0019], [-0.0021, 0.0025]];
-                var off = offs[(((u.slot || 1) - 1) % offs.length + offs.length) % offs.length];
-                lat = lat + off[0];
-                lng = lng + off[1];
-            }
+            /* 待機中と出納中は待機所の真上に重ねて出す（ブルーの決定 2026-12-26。
+               以前は正本のオフセット表で少し横へずらしていた） */
             var icon = L.divIcon({ className: 'munit-wrap', html: '<div class="' + unitMarkerClass(u) + '"><span>' + esc(u.label) + '</span></div>', iconSize: [48, 22], iconAnchor: [24, 11] });
             L.marker([lat, lng], { icon: icon }).addTo(mapLayers.units).bindTooltip(u.label + '（' + unitStatusLabel(u.status) + '）');
         });

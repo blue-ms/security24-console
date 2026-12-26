@@ -361,7 +361,6 @@ function fetch_units(PDO $pdo, int $shiftId, int $now): array
             $prog = 0.0;
         }
         $out[] = ['id' => (int)$u['id'], 'label' => $u['label'], 'kind' => $u['kind'], 'status' => $u['status'],
-                  'slot' => (int)($u['slot'] ?? 1),
                   'station_id' => (int)$u['station_id'], 'station_name' => $u['station_name'], 'station_city' => $u['station_city'],
                   'case_id' => $u['case_id'] ? (int)$u['case_id'] : null,
                   'duty_id' => !empty($u['duty_id']) ? (int)$u['duty_id'] : null, 'duty_phase' => $u['duty_phase'] ?? null,
