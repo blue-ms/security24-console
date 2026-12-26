@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS properties (
     arm_lag    INT NOT NULL DEFAULT 0,        -- 警戒開始の遅れ（分）。終了時刻＋遅れで実際に警戒開始する
     arm_next   INT NULL,                      -- 次回警戒開始の絶対時刻（日次サイクル。終了時刻＋その日の遅れ）
     arm_close  INT NULL,                      -- 保留中の警戒開始が属する終了時刻の絶対時刻（未セット判定の基準）
+    disarm_next INT NULL,                     -- 次回解除の絶対時刻（日次サイクル。7:00–9:30から物件ごとに引く）
     sr         VARCHAR(8) NOT NULL DEFAULT 'armed', -- 警戒状態: off=解除 / armed=警戒中 / part=一部警戒
     night_disarm TINYINT(1) NOT NULL DEFAULT 0, -- 深夜の一時解除が起きた物件
     morning_disarm TINYINT(1) NOT NULL DEFAULT 0, -- 朝に解除された物件（その勤務では再警戒しない）
@@ -178,7 +179,7 @@ CREATE TABLE IF NOT EXISTS console_calls (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
     shift_id    INT UNSIGNED NOT NULL,
     case_id     INT UNSIGNED NULL,         -- 案件に紐づく入電のみ
-    kind        VARCHAR(16) NOT NULL DEFAULT 'customer', -- customer=物件・契約先（廃止） / callback=折り返し / unit=隊員 / accident=交通事故
+    kind        VARCHAR(16) NOT NULL DEFAULT 'customer', -- customer=物件・契約先（廃止） / callback=折り返し / unit=隊員 / accident=交通事故 / lock=施錠完了・unlock=解錠完了（どちらも案件なし）
     from_label  VARCHAR(128) NOT NULL,     -- 例: ○○ビル 管理人
     prop_name   VARCHAR(96) NOT NULL DEFAULT '',
     content     TEXT NOT NULL,             -- 入電の全文（確認するまで画面に出さない）
@@ -186,6 +187,7 @@ CREATE TABLE IF NOT EXISTS console_calls (
     method      VARCHAR(16) NULL,          -- voice / text（確認方法）
     created_at  INT UNSIGNED NOT NULL,
     answered_at INT UNSIGNED NULL,
+    answered_by VARCHAR(80) NULL,          -- 応答した管制員（施錠完了の入電は宛先なしのため）
     PRIMARY KEY (id),
     KEY idx_shift_state (shift_id, state)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -265,7 +267,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
     PRIMARY KEY (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-INSERT INTO schema_version (version, applied_at) VALUES (16, UNIX_TIMESTAMP())
+INSERT INTO schema_version (version, applied_at) VALUES (18, UNIX_TIMESTAMP())
     ON DUPLICATE KEY UPDATE version = version;
 
 -- 世界のメタ情報（遅延tickの最終実行時刻など、キー・バリュー）

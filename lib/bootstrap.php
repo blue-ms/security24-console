@@ -9,6 +9,10 @@ require_once __DIR__ . '/log.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/master.php';
 require_once __DIR__ . '/world.php';
+require_once __DIR__ . '/cases.php';
+require_once __DIR__ . '/fetch.php';
+require_once __DIR__ . '/api_controller.php';
+require_once __DIR__ . '/api_officer.php';
 require_once __DIR__ . '/auth.php';
 
 // ログイン保持（「ログイン状態を保存」）の有効期間と、その意思を示すCookie名。
@@ -30,11 +34,6 @@ function start_app_session(): void
         'samesite' => 'Lax',
     ]);
     session_start();
-}
-
-function is_cli(): bool
-{
-    return PHP_SAPI === 'cli';
 }
 
 /* キャッシュ保存の禁止（ブルーの指示）。全エントリポイント共通で HTTP ヘッダーを送る。

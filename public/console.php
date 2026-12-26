@@ -84,6 +84,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     <button class="view-btn" id="view-stations" aria-pressed="false">待機所・隊員</button>
     <button class="view-btn" id="view-ops" aria-pressed="false">管制員</button>
     <button class="view-btn" id="view-locks" aria-pressed="false">施解錠</button>
+    <button class="view-btn" id="view-keys" aria-pressed="false">鍵管理</button>
   </div>
   <div class="prop-filter" role="group" aria-label="物件の地域絞り込み">
     <label for="area-filter">物件絞込</label>
@@ -175,6 +176,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     <section class="panel panel-locks" aria-label="施解錠リスト">
       <div class="panel-head">施解錠リスト<span class="sub" id="locks-summary">—</span><button class="btn" id="locks-send-all">未送付を一括送付</button></div>
       <div class="panel-body"><div id="locks-list"></div></div>
+    </section>
+    <section class="panel panel-keys" aria-label="鍵状況一覧">
+      <div class="panel-head">鍵状況一覧<span class="sub" id="keys-summary">—</span></div>
+      <div class="panel-body"><div id="keys-list"></div></div>
     </section>
     <section class="panel panel-station-detail" aria-label="待機所詳細">
       <div class="panel-head">待機所詳細<span class="sub" id="station-detail-sub">待機所を選択</span></div>
@@ -278,6 +283,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 <footer class="ver">SECURITY24 ver <?= htmlspecialchars(APP_VERSION) ?></footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="assets/console.js"></script>
+<script src="assets/console-views.js"></script>
+<script src="assets/console-panel.js"></script>
+<script src="assets/console-map.js"></script>
 <script>
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
 </script>

@@ -25,7 +25,11 @@ security24-php/
     db.php            DB接続の唯一の入口
     master.php        待機所80か所マスタ・各種プール（レガシー版から移植）
     auth.php          ログイン（管制員／隊員）
-    world.php         世界の進行・状態組み立て等の共通ロジック
+    world.php         世界の生成と進行（勤務・発報・警戒・地震・世界の進行）
+    cases.php         案件の処理（出動・移動・電話・入電・事故・報告生成）
+    fetch.php         状態の組み立てと取得（応答データ・施解錠・物件一覧・フィード）
+    api_controller.php 管制員のAPIアクション
+    api_officer.php   隊員のAPIアクション
   public/             ウェブ公開はここだけ
     index.php         役割選択
     login.php         ログイン（管制・端末とも ID＋パスワードのみ）
@@ -142,8 +146,9 @@ tick の失敗は `logs/` のアプリログにも記録されるため、標準
   `NNNN_名前.sql` を追加し、`SCHEMA_VERSION` を上げる。適用は `php tools/migrate.php`、
   状態確認は `php tools/migrate.php status`。適用済みファイルは編集しない
   （詳しくは `migrations/README.md`）。
-- **共通処理の一元化**：DB接続は `lib/db.php`、世界の進行と状態組み立ては `lib/world.php`、
-  マスタデータは `lib/master.php` に集約。画面（public/）は表示と入力の受け付けだけを行う。
+- **共通処理の一元化**：DB接続は `lib/db.php`、世界の生成と進行は `lib/world.php`、案件の処理は
+  `lib/cases.php`、状態の組み立てと取得は `lib/fetch.php`、マスタデータは `lib/master.php` に集約。
+  画面（public/）は表示と入力の受け付けだけを行う。
 - 更新時は `CHANGELOG.md` に1行追加する。
 
 ## PWA について

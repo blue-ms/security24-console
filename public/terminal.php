@@ -60,6 +60,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         <div class="menu-grid" id="menu-grid">
           <button type="button" data-menu="case">発報一覧<span class="badge hidden" id="badge-case">未確認</span></button>
           <button type="button" data-menu="patrol">予防派遣</button>
+          <button type="button" data-menu="duties">施解錠<span class="menu-sub">本日のリスト</span></button>
           <button type="button" data-menu="map">地図表示<span class="menu-sub">全隊の動態</span></button>
           <button type="button" data-menu="position">位置情報<span class="menu-sub" id="menu-pos-sub">シミュレーション</span></button>
           <button type="button" data-menu="officer">隊員情報<span class="menu-sub">待機所別</span></button>
@@ -175,6 +176,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 <script>window.S24_POOLS = <?= json_encode($pools, JSON_UNESCAPED_UNICODE) ?>;</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="assets/terminal.js"></script>
+<script src="assets/terminal-views.js"></script>
+<script src="assets/terminal-map.js"></script>
+<script src="assets/terminal-ui.js"></script>
 <script>
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
 </script>

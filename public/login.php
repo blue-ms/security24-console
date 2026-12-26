@@ -55,6 +55,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 </head>
 <body class="role-select">
 <main class="role-box">
+    <img class="logo" src="assets/icons/icon-512.png" alt="SECURITY24">
     <h1 class="sysname">SECURITY24</h1>
     <p class="role-sub"><?= $role === 'controller' ? '管制卓 ログイン' : '隊員端末 ログイン' ?></p>
     <?php if ($error): ?><p class="error"><?= htmlspecialchars($error) ?></p><?php endif; ?>

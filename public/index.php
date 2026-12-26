@@ -29,6 +29,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 </head>
 <body class="role-select">
 <main class="role-box">
+    <img class="logo" src="assets/icons/icon-512.png" alt="SECURITY24">
     <h1 class="sysname">SECURITY24</h1>
     <p class="role-sub">機械警備 管制システム</p>
     <a class="role-btn" href="login.php?role=controller">管制卓</a>

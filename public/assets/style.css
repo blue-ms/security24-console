@@ -24,6 +24,7 @@ textarea { width: 100%; min-height: 56px; }
 .role-select { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
 .role-box { width: min(92vw, 360px); text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; }
 .sysname { margin: 0 0 4px; font-size: 26px; letter-spacing: .12em; }
+.role-box .logo { width: 108px; height: 108px; display: block; margin: 0 auto 10px; }
 .role-sub { color: var(--muted); margin: 0 0 20px; }
 .role-btn { display: block; width: 100%; margin: 10px 0; padding: 14px; font-size: 17px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
 .role-btn:hover { border-color: var(--accent); }
