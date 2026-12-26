@@ -397,8 +397,8 @@ function renderCalls() {
             '<p class="hint" style="margin-top:6px">着信中です。電話の内容は、応答するまで表示されません。</p>' +
             '<div class="btnrow"><button class="btn primary" data-call-voice="' + cl.id + '">応答する（音声で聞く）</button>' +
             '<button class="btn ghost" data-call-text="' + cl.id + '">テキストで確認</button></div>' +
-            '<p class="hint" style="margin-top:6px">' + (cl.kind === 'lock'
-                ? '応答するとこの着信は消えます。施錠の記録は施解錠リストに残ります。'
+            '<p class="hint" style="margin-top:6px">' + (cl.kind === 'lock' || cl.kind === 'unlock'
+                ? '応答するとこの着信は消えます。施解錠の記録は施解錠リストに残ります。'
                 : '応答すると対象案件が選択され、この着信は消えます。内容は信号履歴に記録されます。') + '</p></div>';
     }).join('');
     panel.querySelectorAll('[data-call-voice]').forEach(function (b) {
@@ -417,7 +417,7 @@ function answerCall(id, method) {
                発信者の声だけで全文を読む（隊員＝speakUnit／顧客側・折り返し＝speakPhone）。
                内容はパネルには出さない */
             stopSpeech();
-            if (r.kind === 'unit' || r.kind === 'accident' || r.kind === 'lock') speakUnit(r.content); else speakPhone(r.content);
+            if (r.kind === 'unit' || r.kind === 'accident' || r.kind === 'lock' || r.kind === 'unlock') speakUnit(r.content); else speakPhone(r.content);
         }
         /* 応答すると対象案件が選択される（正本 confirmIncomingCall と同じ） */
         if (r.case_id) { selCase = r.case_id; loadDetail(r.case_id, false); }

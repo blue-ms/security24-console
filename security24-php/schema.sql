@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS console_calls (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
     shift_id    INT UNSIGNED NOT NULL,
     case_id     INT UNSIGNED NULL,         -- 案件に紐づく入電のみ
-    kind        VARCHAR(16) NOT NULL DEFAULT 'customer', -- customer=物件・契約先（廃止） / callback=折り返し / unit=隊員 / accident=交通事故 / lock=施錠完了（案件なし）
+    kind        VARCHAR(16) NOT NULL DEFAULT 'customer', -- customer=物件・契約先（廃止） / callback=折り返し / unit=隊員 / accident=交通事故 / lock=施錠完了・unlock=解錠完了（どちらも案件なし）
     from_label  VARCHAR(128) NOT NULL,     -- 例: ○○ビル 管理人
     prop_name   VARCHAR(96) NOT NULL DEFAULT '',
     content     TEXT NOT NULL,             -- 入電の全文（確認するまで画面に出さない）

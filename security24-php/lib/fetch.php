@@ -195,7 +195,9 @@ function begin_lock_visit(PDO $pdo, array $duty, array $u, string $phase, int $n
     if (!$prop) {
         return;
     }
-    $travel = max(60, (int)round(haversine_km((float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng']) * 120));
+    /* 移動時間は案件の出動と同じく世界の速度で換算する（従来は未換算で、
+       訓練モードの高速時に施解錠出向の動きだけが世界の時計に付いていかなかった） */
+    $travel = scaled_sec(eta_seconds(haversine_km((float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng'])), world_speed($pdo));
     $searchEnd = $autoWork ? $now + $travel + scaled_sec(random_int(120, 300), world_speed($pdo)) : null;
     $pdo->prepare("UPDATE units SET status = 'dutyout', duty_id = ?, duty_phase = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = ?, route_json = NULL, route_kind = 'line' WHERE id = ?")
         ->execute([(int)$duty['id'], $phase, (float)$u['s_lat'], (float)$u['s_lng'], (float)$prop['lat'], (float)$prop['lng'], $now, $travel, $searchEnd, (int)$u['id']]);
@@ -233,6 +235,13 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
         if ($u['duty_phase'] === 'unlock') {
             $pdo->prepare("UPDATE lock_duties SET state = 'unlocked', unlock_unit = ?, unlock_done_at = ? WHERE id = ?")
                 ->execute([(string)$u['label'], $now, (int)$d['id']]);
+            // 解錠が終わったら隊員が管制へ電話する（ブルーの指示 2026-12-26:
+            // 施解錠の両方で電話させる。仕組みは施錠完了の入電と同じ）
+            $callText = strtr(pick(UNLOCK_DONE_CALLS), [
+                '{unit}' => (string)$u['label'], '{prop}' => (string)$d['prop_name'], '{place}' => (string)$d['place'],
+            ]);
+            $pdo->prepare('INSERT INTO console_calls (shift_id, case_id, kind, from_label, prop_name, content, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?)')
+                ->execute([(int)$d['shift_id'], 'unlock', (string)$u['label'], (string)$d['prop_name'], $callText, $now]);
         } else {
             $pdo->prepare("UPDATE lock_duties SET state = 'done', lock_unit = ?, lock_done_at = ? WHERE id = ?")
                 ->execute([(string)$u['label'], $now, (int)$d['id']]);
@@ -246,7 +255,7 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
         }
         bump_state_rev($pdo);
     }
-    $travel = max(60, (int)round(haversine_km((float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng']) * 120));
+    $travel = scaled_sec(eta_seconds(haversine_km((float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng'])), world_speed($pdo));
     $pdo->prepare("UPDATE units SET status = 'returning', from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = NULL WHERE id = ?")
         ->execute([(float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng'], $now, $travel, (int)$u['id']]);
 }
@@ -256,7 +265,7 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
    応答はその卓の中で完結し、内容は他の管制員には聞こえない */
 function npc_answer_lock_calls(PDO $pdo, array $shift, int $now, int $spd): void
 {
-    $stmt = $pdo->prepare("SELECT * FROM console_calls WHERE shift_id = ? AND kind = 'lock' AND state = 'ringing'");
+    $stmt = $pdo->prepare("SELECT * FROM console_calls WHERE shift_id = ? AND kind IN ('lock', 'unlock') AND state = 'ringing'");
     $stmt->execute([(int)$shift['id']]);
     foreach ($stmt->fetchAll() as $call) {
         $answerAt = (int)$call['created_at'] + scaled_sec(15 + ((int)$call['id'] * 7) % 30, $spd);
@@ -423,14 +432,14 @@ function fetch_units(PDO $pdo, int $shiftId, int $now): array
 // 入電一覧（着信中＋確認済み。内容は確認済みのものだけ含める＝着信中は内容を出さない）
 function fetch_calls(PDO $pdo, int $shiftId, int $userId, string $userLabel = ''): array
 {
-    // 案件に紐づく入電は担当管制員の卓だけに出す。施錠完了の入電（kind='lock'、
-    // 案件なし）は全管制員の卓で鳴らし、出た管制員の卓にだけ残す
-    // （ブルーの指示 2026-12-26）
+    // 案件に紐づく入電は担当管制員の卓だけに出す。施解錠完了の入電
+    // （kind='lock'/'unlock'、案件なし）は全管制員の卓で鳴らし、出た
+    // 管制員の卓にだけ残す（ブルーの指示 2026-12-26）
     $stmt = $pdo->prepare(
         "SELECT cc.* FROM console_calls cc LEFT JOIN cases c ON c.id = cc.case_id "
         . "WHERE cc.shift_id = ? AND cc.state != 'closed' AND cc.kind != 'customer' "
         . "AND ((cc.case_id IS NOT NULL AND c.owner_kind = 'human' AND c.owner_user_id = ?) "
-        . "OR (cc.kind = 'lock' AND (cc.state = 'ringing' OR cc.answered_by = ?))) "
+        . "OR (cc.kind IN ('lock', 'unlock') AND (cc.state = 'ringing' OR cc.answered_by = ?))) "
         . "ORDER BY cc.id DESC LIMIT 20"
     );
     $stmt->execute([$shiftId, $userId, $userLabel]);

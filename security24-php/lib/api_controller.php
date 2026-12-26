@@ -91,9 +91,9 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
             }
             // 入電は宛先の卓（案件の担当管制員）だけが応答できる。他卓宛や、
             // 廃止した物件・契約先からの入電（kind='customer'）は対象にしない。
-            // 施錠完了の入電（kind='lock'、案件なし）だけは例外で、全管制員の
-            // 卓で鳴り、最初に出た管制員が取る（ブルーの指示 2026-12-26）
-            $isLock = ($call['kind'] ?? '') === 'lock';
+            // 施解錠完了の入電（kind='lock'/'unlock'、案件なし）だけは例外で、
+            // 全管制員の卓で鳴り、最初に出た管制員が取る（ブルーの指示 2026-12-26）
+            $isLock = in_array($call['kind'] ?? '', ['lock', 'unlock'], true);
             $callCase = !empty($call['case_id']) ? get_case($pdo, (int)$call['case_id']) : null;
             if (($call['kind'] ?? '') === 'customer'
                 || (!$isLock && (!$callCase
