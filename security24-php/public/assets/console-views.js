@@ -438,9 +438,7 @@ function renderOps() {
     var box = $('ops-list');
     if (!box) return;
     var list = (S && S.controllers) || [];
-    var humans = 0;
-    list.forEach(function (c) { if (c.kind === 'human') humans++; });
-    $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名（ログイン中 ' + humans + '名）') : '—';
+    $('ops-summary').textContent = list.length ? ('管制員 ' + list.length + '名') : '—';
     if (!list.length) { box.innerHTML = '<div class="empty-note">管制員がいません</div>'; return; }
     /* 常勤／応援は順序やグループで分けず、各カードにタグで付ける
        （ブルーの指示。NPC管制員=常勤、人間管制員=応援） */
