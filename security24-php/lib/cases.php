@@ -217,15 +217,23 @@ function dispatch_unit(PDO $pdo, array $case, array $unit, string $actor): void
     /* 出発までの順序（ブルーの指示）: 出動指令 → メッセージ確認 → 鍵の出納 → 出発。
        指令直後の隊員は「鍵出納中」の枠に入るが、メッセージ確認が済むまでは
        出納も出発も進まない。確認済みの案件はその場で出納へ進む。
-       予防派遣は発報とは独立した派遣で出納の手順を持たない（正本）: 鍵が要る
-       場合は隊員が端末で手動で借りる。交通事故の判定だけは出発時に行う */
+       予防派遣は発報とは独立した派遣（正本）: 人間隊員は出納の手順を持たず、
+       鍵が要る場合は端末で手動で借りる（交通事故の判定だけは出発時に行う）。
+       NPC隊員の予防派遣は従来どおり自動で出納する（ブルーの指示） */
     $pdo->prepare("UPDATE units SET status = 'keyout', case_id = ?, from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, route_json = ?, route_kind = ? WHERE id = ?")
         ->execute([$case['id'], $fromLat, $fromLng, $case['prop_lat'], $case['prop_lng'], $now, $eta, $routeJson, $routeKind, $unit['id']]);
     $pdo->prepare("UPDATE cases SET state = 'dispatched', unit_id = ?, dispatched_at = ? WHERE id = ?")
         ->execute([$unit['id'], $now, $case['id']]);
     add_signal($pdo, $case, $actor, '出動指令 ― ' . $unit['label']);
     if (($case['type'] ?? '') === 'patrol') {
-        roll_accident($pdo, $case, $eta, $now);
+        if (($unit['kind'] ?? '') === 'npc') {
+            // NPC隊員の予防派遣は自動で出納する。交通事故の判定は出納時に行う
+            if (!empty($case['msg_viewed'])) {
+                schedule_key_checkout($pdo, $unit);
+            }
+        } else {
+            roll_accident($pdo, $case, $eta, $now);
+        }
     } elseif (!empty($case['msg_viewed'])) {
         schedule_key_checkout($pdo, $unit);
     }
