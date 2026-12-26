@@ -64,6 +64,11 @@ function unit_pos(array $u, int $now): array
         && $u['gps_lat'] !== null && $u['gps_lng'] !== null) {
         return [(float)$u['gps_lat'], (float)$u['gps_lng'], 1.0];
     }
+    if (($u['status'] ?? '') === 'keyout') {
+        /* 鍵出納中（メッセージ確認待ちの時間を含む）は、まだ出発点（待機所）にいる。
+           行き先（to_）の座標を返すと、出納中の隊員が現場にいるように見えてしまう */
+        return [(float)($u['from_lat'] ?? $u['to_lat'] ?? 0), (float)($u['from_lng'] ?? $u['to_lng'] ?? 0), 0.0];
+    }
     return [(float)($u['to_lat'] ?? 0), (float)($u['to_lng'] ?? 0), 1.0];
 }
 

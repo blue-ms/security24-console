@@ -234,7 +234,6 @@ function renderMap() {
         (S.cases || []).forEach(function (c) { byCase[c.id] = c; });
         var stById = {};
         (S.stations || []).forEach(function (s) { stById[s.id] = s; });
-        var standbySeen = {};
         (S.units || []).forEach(function (u) {
             if (u.status === 'offduty') return;
             var isAcc = u.status === 'accident';
@@ -252,10 +251,14 @@ function renderMap() {
             }
             var lat = u.lat, lng = u.lng;
             var st = stById[u.station_id];
-            if (u.status === 'standby' && st && lat === st.lat && lng === st.lng) {
-                /* 待機中の隊は正本どおり待機所の少し横に出す（同座標の重なり回避） */
-                var n = standbySeen[u.station_id] = (standbySeen[u.station_id] || 0) + 1;
-                lng = lng + (n - 1) * 0.004;
+            if ((u.status === 'standby' || u.status === 'keyout') && st && lat === st.lat && lng === st.lng) {
+                /* 待機中と出納中は、正本どおり待機所マーカーの少し横に出す（表示だけの
+                   ずらしで、位置計算には影響させない）。ずらし先は隊員番号ごとに変える
+                   （正本 unitDisplayPos のオフセット表） */
+                var offs = [[0.0016, 0.0022], [0.0029, -0.0019], [-0.0021, 0.0025]];
+                var off = offs[(((u.slot || 1) - 1) % offs.length + offs.length) % offs.length];
+                lat = lat + off[0];
+                lng = lng + off[1];
             }
             var icon = L.divIcon({ className: 'munit-wrap', html: '<div class="' + unitMarkerClass(u) + '"><span>' + esc(u.label) + '</span></div>', iconSize: [48, 22], iconAnchor: [24, 11] });
             L.marker([lat, lng], { icon: icon }).addTo(mapLayers.units).bindTooltip(u.label + '（' + unitStatusLabel(u.status) + '）');
