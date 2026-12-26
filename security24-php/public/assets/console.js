@@ -261,7 +261,7 @@ function refresh() {
             if (typeof r.rev === 'number') { lastRev = r.rev; lastRevShift = r.shift ? r.shift.id : -1; }
         }
         detectSpeechEvents();
-        renderHeader(); keepScroll('#alarm-list', renderAlarms, 'prepend'); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderLocks(); keepScroll('#report-feed', renderReports, 'prepend'); keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append'); renderMap();
+        renderHeader(); keepScroll('#alarm-list', renderAlarms, 'prepend'); renderProps(); renderStations(); renderOps(); renderOpDetail(); renderLocks(); renderKeys(); keepScroll('#report-feed', renderReports, 'prepend'); keepScroll('#log', renderLog, logMode === 'all' ? 'prepend' : 'append'); renderMap();
         renderCalls(); renderDispatchForm();
         ensureRoutesForActive();
         if (S.shift && Math.floor(Date.now() / 1000) - allPropsAt >= 30) loadProperties();

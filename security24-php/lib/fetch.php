@@ -236,12 +236,40 @@ function finish_lock_visit(PDO $pdo, array $u, int $now): void
         } else {
             $pdo->prepare("UPDATE lock_duties SET state = 'done', lock_unit = ?, lock_done_at = ? WHERE id = ?")
                 ->execute([(string)$u['label'], $now, (int)$d['id']]);
+            // 施錠が終わったら隊員が管制へ電話する（ブルーの指示 2026-12-26）。
+            // 宛先は決めず、管制員の誰かが出る。出た管制員だけが内容を聞く
+            $callText = strtr(pick(LOCK_DONE_CALLS), [
+                '{unit}' => (string)$u['label'], '{prop}' => (string)$d['prop_name'], '{place}' => (string)$d['place'],
+            ]);
+            $pdo->prepare('INSERT INTO console_calls (shift_id, case_id, kind, from_label, prop_name, content, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?)')
+                ->execute([(int)$d['shift_id'], 'lock', (string)$u['label'], (string)$d['prop_name'], $callText, $now]);
         }
         bump_state_rev($pdo);
     }
     $travel = max(60, (int)round(haversine_km((float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng']) * 120));
     $pdo->prepare("UPDATE units SET status = 'returning', from_lat = ?, from_lng = ?, to_lat = ?, to_lng = ?, move_start = ?, move_eta = ?, search_end = NULL WHERE id = ?")
         ->execute([(float)$u['to_lat'], (float)$u['to_lng'], (float)$u['from_lat'], (float)$u['from_lng'], $now, $travel, (int)$u['id']]);
+}
+
+/* 施錠完了の入電へのNPC管制員の応答: 着信から少し経っても人間管制員が
+   誰も出なければ、NPC管制員の誰かが出る（ブルーの指示 2026-12-26）。
+   応答はその卓の中で完結し、内容は他の管制員には聞こえない */
+function npc_answer_lock_calls(PDO $pdo, array $shift, int $now, int $spd): void
+{
+    $stmt = $pdo->prepare("SELECT * FROM console_calls WHERE shift_id = ? AND kind = 'lock' AND state = 'ringing'");
+    $stmt->execute([(int)$shift['id']]);
+    foreach ($stmt->fetchAll() as $call) {
+        $answerAt = (int)$call['created_at'] + scaled_sec(15 + ((int)$call['id'] * 7) % 30, $spd);
+        if ($now < $answerAt) {
+            continue;
+        }
+        $op = OTHER_OPS[(int)$call['id'] % count(OTHER_OPS)];
+        $upd = $pdo->prepare("UPDATE console_calls SET state = 'done', method = 'voice', answered_at = ?, answered_by = ? WHERE id = ? AND state = 'ringing'");
+        $upd->execute([$now, $op['name'] . '（' . $op['id'] . '）', (int)$call['id']]);
+        if ($upd->rowCount() > 0) {
+            bump_state_rev($pdo);
+        }
+    }
 }
 
 function run_lock_duties(PDO $pdo, array $shift, int $now): void
@@ -393,15 +421,19 @@ function fetch_units(PDO $pdo, int $shiftId, int $now): array
    返す（他卓宛の入電を自卓の画面に出さない）。 */
 
 // 入電一覧（着信中＋確認済み。内容は確認済みのものだけ含める＝着信中は内容を出さない）
-function fetch_calls(PDO $pdo, int $shiftId, int $userId): array
+function fetch_calls(PDO $pdo, int $shiftId, int $userId, string $userLabel = ''): array
 {
+    // 案件に紐づく入電は担当管制員の卓だけに出す。施錠完了の入電（kind='lock'、
+    // 案件なし）は全管制員の卓で鳴らし、出た管制員の卓にだけ残す
+    // （ブルーの指示 2026-12-26）
     $stmt = $pdo->prepare(
-        "SELECT cc.* FROM console_calls cc JOIN cases c ON c.id = cc.case_id "
+        "SELECT cc.* FROM console_calls cc LEFT JOIN cases c ON c.id = cc.case_id "
         . "WHERE cc.shift_id = ? AND cc.state != 'closed' AND cc.kind != 'customer' "
-        . "AND c.owner_kind = 'human' AND c.owner_user_id = ? "
+        . "AND ((cc.case_id IS NOT NULL AND c.owner_kind = 'human' AND c.owner_user_id = ?) "
+        . "OR (cc.kind = 'lock' AND (cc.state = 'ringing' OR cc.answered_by = ?))) "
         . "ORDER BY cc.id DESC LIMIT 20"
     );
-    $stmt->execute([$shiftId, $userId]);
+    $stmt->execute([$shiftId, $userId, $userLabel]);
     return array_map(function ($r) {
         $answered = $r['state'] === 'done';
         return [
@@ -410,6 +442,7 @@ function fetch_calls(PDO $pdo, int $shiftId, int $userId): array
             'from_label' => $r['from_label'], 'prop_name' => $r['prop_name'],
             'state' => $r['state'], 'method' => $r['method'],
             'created_at' => (int)$r['created_at'], 'answered_at' => $r['answered_at'] ? (int)$r['answered_at'] : null,
+            'answered_by' => $r['answered_by'] ?? null,
             // 音声で確認した場合はパネルに内容を出さない（信号履歴にだけ残る。レガシー版と同じ）
             'content' => ($answered && $r['method'] === 'text') ? $r['content'] : null,
         ];

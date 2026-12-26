@@ -200,10 +200,9 @@ function renderAction(keepForm) {
                承認後に端末の「帰投する」から隊員自身が帰投する */
     }
     /* 異常有無の入力は発報履歴の下に置く（ブルーの指示）。
-       鍵の受領状況はその異常有無の上に、対応パネル内へ入れる（ブルーの指示）。
-       処理完了ボタンも入力の下に続ける */
+       処理完了ボタンも入力の下に続ける。
+       鍵の受領状況は専用の鍵ビューへ移した（ブルーの指示 2026-12-26） */
     html += propDetailHtml(c);
-    html += keysBoxHtml();
     if (c.state === 'claimed' || c.state === 'dispatched' || c.state === 'arrived' || c.state === 'searching' || c.state === 'reported') {
         html += opRecordBoxHtml(c, mine);
     }
@@ -380,24 +379,6 @@ function renderLog() {
    着信中は本文・報告内容を一切出さない（誰から・どの物件かだけ。種別ラベルも出さない）。
    入電は開いたら（応答したら）パネルから消える。開いた後の表示は置かない
    （ブルーの指示）。内容は信号履歴に記録される。 */
-/* ================= 鍵の受領状況（対応パネル内・異常有無の上に置く） ================= */
-function keysBoxHtml() {
-    var loans = (S && S.key_loans) || [];
-    var out = loans.filter(function (l) { return !l.back_at; });
-    var row = function (l) {
-        return '<div class="term-msg">' + (l.back_at ? '<span>返納済</span> ' : '<span class="tm-kind">貸出中</span> ') +
-            esc(l.prop_name || '') + ' ／ 鍵 ' + esc(l.key_label || '') + '<br>' +
-            esc(l.station_name || '') + ' ／ ' + esc(l.borrower || '') + '（記録：' + esc(l.unit_label || '') + '）<br>' +
-            '貸出 ' + clockOf(l.out_at) + (l.back_at ? ' ／ 返納 ' + clockOf(l.back_at) : '') + '</div>';
-    };
-    var html = '<div class="station-sec-head">鍵の受領状況（未返納 ' + out.length + '件）</div>';
-    if (!loans.length) return html + '<p class="hint">鍵の貸出記録はありません</p>';
-    if (out.length) html += out.map(row).join('');
-    var back = loans.filter(function (l) { return l.back_at; }).slice(0, 10);
-    if (back.length) html += '<div class="station-sec-head">返納済（直近）</div>' + back.map(row).join('');
-    return html;
-}
-
 function renderCalls() {
     var panel = $('incoming-panel');
     if (!S) { panel.hidden = true; return; }
@@ -416,7 +397,9 @@ function renderCalls() {
             '<p class="hint" style="margin-top:6px">着信中です。電話の内容は、応答するまで表示されません。</p>' +
             '<div class="btnrow"><button class="btn primary" data-call-voice="' + cl.id + '">応答する（音声で聞く）</button>' +
             '<button class="btn ghost" data-call-text="' + cl.id + '">テキストで確認</button></div>' +
-            '<p class="hint" style="margin-top:6px">応答すると対象案件が選択され、この着信は消えます。内容は信号履歴に記録されます。</p></div>';
+            '<p class="hint" style="margin-top:6px">' + (cl.kind === 'lock'
+                ? '応答するとこの着信は消えます。施錠の記録は施解錠リストに残ります。'
+                : '応答すると対象案件が選択され、この着信は消えます。内容は信号履歴に記録されます。') + '</p></div>';
     }).join('');
     panel.querySelectorAll('[data-call-voice]').forEach(function (b) {
         b.addEventListener('click', function () { answerCall(parseInt(b.getAttribute('data-call-voice'), 10), 'voice'); });
@@ -434,7 +417,7 @@ function answerCall(id, method) {
                発信者の声だけで全文を読む（隊員＝speakUnit／顧客側・折り返し＝speakPhone）。
                内容はパネルには出さない */
             stopSpeech();
-            if (r.kind === 'unit' || r.kind === 'accident') speakUnit(r.content); else speakPhone(r.content);
+            if (r.kind === 'unit' || r.kind === 'accident' || r.kind === 'lock') speakUnit(r.content); else speakPhone(r.content);
         }
         /* 応答すると対象案件が選択される（正本 confirmIncomingCall と同じ） */
         if (r.case_id) { selCase = r.case_id; loadDetail(r.case_id, false); }

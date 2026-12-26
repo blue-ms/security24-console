@@ -1229,10 +1229,12 @@ function advance_step_5_5(PDO $pdo, array $shift, int $now, int $spd, array $cfg
 
 function advance_step_5_9(PDO $pdo, array $shift, int $now, int $spd, array $cfg, int $dt): void
 {
-    // 5.9) 施解錠リスト（計画業務）: 朝の生成、NPC管制員の送付、隊員の出向処理
+    // 5.9) 施解錠リスト（計画業務）: 朝の生成、NPC管制員の送付、隊員の出向処理、
+    //      施錠完了の入電へのNPC管制員の応答
     ensure_lock_list($pdo, $shift, $now);
     npc_send_lock_duties($pdo, $shift, $now);
     run_lock_duties($pdo, $shift, $now);
+    npc_answer_lock_calls($pdo, $shift, $now, $spd);
 }
 
 function advance_step_6(PDO $pdo, array $shift, int $now, int $spd, array $cfg, int $dt): void

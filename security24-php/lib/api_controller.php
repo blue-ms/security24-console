@@ -27,7 +27,7 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 $out['stations'] = fetch_stations($pdo, (int)$shift['id']);
                 $out['feed_signals'] = fetch_signals_feed($pdo, (int)$shift['id']);
                 $out['feed_reports'] = fetch_reports_feed($pdo, (int)$shift['id'], $now);
-                $out['calls'] = fetch_calls($pdo, (int)$shift['id'], (int)$user['id']);
+                $out['calls'] = fetch_calls($pdo, (int)$shift['id'], (int)$user['id'], $label);
                 $out['controllers'] = fetch_controllers($pdo, (int)$shift['id']);
                 $out['lock_duties'] = fetch_lock_duties($pdo, (int)$shift['id']);
                 $out['key_loans'] = fetch_key_loans($pdo, (int)$shift['id']);
@@ -90,15 +90,22 @@ function controller_action(PDO $pdo, array $user, string $action, int $now): voi
                 throw new RuntimeException('着信中の入電がありません');
             }
             // 入電は宛先の卓（案件の担当管制員）だけが応答できる。他卓宛や、
-            // 廃止した物件・契約先からの入電（kind='customer'）は対象にしない
+            // 廃止した物件・契約先からの入電（kind='customer'）は対象にしない。
+            // 施錠完了の入電（kind='lock'、案件なし）だけは例外で、全管制員の
+            // 卓で鳴り、最初に出た管制員が取る（ブルーの指示 2026-12-26）
+            $isLock = ($call['kind'] ?? '') === 'lock';
             $callCase = !empty($call['case_id']) ? get_case($pdo, (int)$call['case_id']) : null;
-            if (($call['kind'] ?? '') === 'customer' || !$callCase
-                || $callCase['owner_kind'] !== 'human' || (int)$callCase['owner_user_id'] !== (int)$user['id']) {
+            if (($call['kind'] ?? '') === 'customer'
+                || (!$isLock && (!$callCase
+                    || $callCase['owner_kind'] !== 'human' || (int)$callCase['owner_user_id'] !== (int)$user['id']))) {
                 throw new RuntimeException('自卓宛の入電ではありません');
             }
             $method = ($_POST['method'] ?? 'text') === 'voice' ? 'voice' : 'text';
-            $pdo->prepare("UPDATE console_calls SET state = 'done', method = ?, answered_at = ? WHERE id = ?")
-                ->execute([$method, $now, $call['id']]);
+            $upd = $pdo->prepare("UPDATE console_calls SET state = 'done', method = ?, answered_at = ?, answered_by = ? WHERE id = ? AND state = 'ringing'");
+            $upd->execute([$method, $now, $label, $call['id']]);
+            if ($upd->rowCount() === 0) {
+                throw new RuntimeException('既に応答されました');
+            }
             // 現着入電を開くのが遅れた場合、報告の作成は入電完了後に始める（ブルーの指示）。
             // 点検が既に終わっているNPC隊員は、ここから作成時間（30〜90秒）をかけて報告する
             if (($call['kind'] ?? '') === 'unit' && $callCase && !empty($callCase['unit_id'])) {

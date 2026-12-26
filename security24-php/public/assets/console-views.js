@@ -179,6 +179,7 @@ var viewHints = {
     ops: '管制員を表示しています',
     op: '管制員詳細を表示しています',
     locks: '施解錠リストを表示しています',
+    keys: '鍵状況一覧を表示しています',
     station: '待機所詳細を表示しています',
     case: '案件詳細を表示しています（記録閲覧用）'
 };
@@ -546,6 +547,28 @@ function renderLocks() {
 }
 var locksSendAllBtn = $('locks-send-all');
 if (locksSendAllBtn) locksSendAllBtn.addEventListener('click', function () { act({ action: 'send_lock_all' }); });
+
+/* ================= 鍵状況一覧（別画面。ブルーの指示 2026-12-26） =================
+   以前は対応パネルの中に出していた鍵の受領状況を、専用のビューへ移した */
+function renderKeys() {
+    var box = $('keys-list');
+    if (!box) return;
+    var loans = (S && S.key_loans) || [];
+    var out = loans.filter(function (l) { return !l.back_at; });
+    $('keys-summary').textContent = loans.length ? ('未返納 ' + out.length + '件／貸出総数 ' + loans.length + '件') : '—';
+    if (!loans.length) { box.innerHTML = '<p class="hint" style="margin:0">鍵の貸出記録はありません。</p>'; return; }
+    var row = function (l) {
+        return '<div class="term-msg">' + (l.back_at ? '<span>返納済</span> ' : '<span class="tm-kind">貸出中</span> ') +
+            esc(l.prop_name || '') + ' ／ 鍵 ' + esc(l.key_label || '') + '<br>' +
+            esc(l.station_name || '') + ' ／ ' + esc(l.borrower || '') + '（記録：' + esc(l.unit_label || '') + '）<br>' +
+            '貸出 ' + clockOf(l.out_at) + (l.back_at ? ' ／ 返納 ' + clockOf(l.back_at) : '') + '</div>';
+    };
+    var h = '';
+    if (out.length) h += '<div class="station-sec-head">貸出中（未返納 ' + out.length + '件）</div>' + out.map(row).join('');
+    var back = loans.filter(function (l) { return l.back_at; });
+    if (back.length) h += '<div class="station-sec-head">返納済</div>' + back.map(row).join('');
+    box.innerHTML = h;
+}
 
 function renderStations() {
     if (!S) return;
