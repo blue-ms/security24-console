@@ -273,8 +273,8 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
         $usedNames = [];
         $usedCodes = [];
         $usedCust = [];
-        $insP = $pdo->prepare('INSERT INTO properties (shift_id, station_id, code, cust_no, name, area, addr, kind_tail, ec_center, machine_no, lat, lng, zones_json, has_key, arm_at, sr, arm_clock, arm_lag, arm_next, arm_close, lock_contract) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insP = $pdo->prepare('INSERT INTO properties (shift_id, station_id, code, cust_no, name, area, addr, kind_tail, ec_center, machine_no, lat, lng, zones_json, has_key, arm_at, sr, arm_clock, arm_lag, arm_next, arm_close, disarm_next, lock_contract) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $propCountByArea = [];
         for ($i = 0; $i < $count; $i++) {
             $area = $areas[$i % count($areas)];
@@ -311,6 +311,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
             // 物件ごとに引き、勤務開始時点でその時刻を過ぎている（または朝の解除前）物件は
             // 警戒済み、まだの物件は終了時刻に警戒開始する。arm_at は終了時刻から導出した
             // 勤務開始起点のゲーム分で、進行判定は従来どおり arm_at で行う
+            $disarmNext = null;
             if (random_int(1, 100) <= 10) {
                 $armAt = -1;
                 $armClock = null;
@@ -330,6 +331,8 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
                 // セットミス（5%）: その日のセット自体を忘れ、警戒開始は翌日の終了時刻へ
                 $armNext = $baseClose + (random_int(1, 100) <= 5 ? 86400 : 0) + $armLag * 60;
                 $armAt = $srInit === 'armed' ? 0 : max(0, (int)(($armNext - time()) / 60));
+                // 朝の解除時刻も物件ごとに引く（7:00–9:30。物件ごとの解除時刻方式）
+                $disarmNext = next_disarm_at(time());
             }
             $insP->execute([
                 $shiftId, $stationByArea[$area], $code, $custNo, $name, $area, $addr,
@@ -337,7 +340,7 @@ function start_shift(PDO $pdo, string $startedBy, string $mode = 'normal'): int
                 'S' . random_int(600000, 699999), $lat, $lng, json_encode($zones, JSON_UNESCAPED_UNICODE),
                 // 鍵の有無は物件ごとに分ける（ブルーの指示）。物件コードから決定的に決め、約4分の1を鍵なしとする
                 (abs(crc32($code)) % 4 === 0) ? 0 : 1,
-                $armAt, $srInit, $armClock, $armLag, $armNext, $srInit === 'part' ? null : $baseClose,
+                $armAt, $srInit, $armClock, $armLag, $armNext, $srInit === 'part' ? null : $baseClose, $disarmNext,
                 // 施解錠契約はセンサー数（ゾーン数）の少ない物件に付ける（ブルーの決定）
                 count($zones) <= 3 ? 1 : 0,
             ]);
@@ -470,6 +473,21 @@ function create_alarm(PDO $pdo, array $shift): ?array
 
 /* ---------- 警戒開始・解除（正本 minuteEvents のサーバー側移植） ---------- */
 
+/* 朝の解除時刻は 7:00–9:30 から物件ごとに引く（ブルーの決定 2026-12-26:
+   物件ごとの解除時刻方式。警戒開始の arm_next と対になる絶対時刻で持つ）。
+   次に来る解除時刻の絶対時刻を返す */
+function next_disarm_at(int $now): int
+{
+    $t = strtotime(date('Y-m-d', $now)) + random_int(420, 570) * 60;
+    return $t <= $now ? $t + 86400 : $t;
+}
+
+/* 処理済みの解除時刻の翌朝の解除時刻（解除・解除ミスの後に予約し直す） */
+function tomorrow_disarm_at(int $base): int
+{
+    return strtotime(date('Y-m-d', $base)) + 86400 + random_int(420, 570) * 60;
+}
+
 /* 特定の物件に案件を作る（誤操作発報・セット忘れ・一時解除後の侵入用）。
    ランダム発報（create_alarm）とは別経路で、種別と誤操作フラグを指定する */
 function create_case_for_property(PDO $pdo, array $shift, array $prop, string $type, int $isMisop, string $detailOverride = ''): ?array
@@ -569,6 +587,14 @@ function arm_process(PDO $pdo, array $shift, int $now): void
             ->execute([$next, $lag, $base, $prop['id']]);
     }
 
+    // 解除時刻の初期化（移行前の勤務の物件は disarm_next が無いので、ここで補う）
+    $stmt = $pdo->prepare('SELECT id FROM properties WHERE shift_id = ? AND arm_clock IS NOT NULL AND disarm_next IS NULL');
+    $stmt->execute([$shift['id']]);
+    foreach ($stmt->fetchAll() as $prop) {
+        $pdo->prepare('UPDATE properties SET disarm_next = ? WHERE id = ?')
+            ->execute([next_disarm_at($now), $prop['id']]);
+    }
+
     // 警戒開始（次回警戒開始の絶対時刻 arm_next を過ぎた解除中の物件）。
     // 朝に解除された物件も、その日の終了時刻に再び警戒開始する（日次サイクル）
     $stmt = $pdo->prepare("SELECT * FROM properties WHERE shift_id = ? AND sr = 'off' AND arm_next IS NOT NULL AND arm_next <= ?");
@@ -627,30 +653,25 @@ function arm_process(PDO $pdo, array $shift, int $now): void
         }
     }
 
-    // 朝の解除（通常モードは実時刻 7:00–9:30、訓練モードは開始から420分以降。正本の近似）
-    $morning = false;
-    if (($shift['mode'] ?? 'normal') === 'training') {
-        $morning = $m >= 420;
-    } else {
-        $hm = (int)date('H', $now) * 60 + (int)date('i', $now);
-        $morning = $hm >= 420 && $hm < 570;
-    }
-    if ($morning && $roll(0.10)) {
-        $stmt = $pdo->prepare("SELECT * FROM properties WHERE shift_id = ? AND sr = 'armed' ORDER BY {$randFn} LIMIT 1");
-        $stmt->execute([$shift['id']]);
-        $prop = $stmt->fetch();
-        if ($prop) {
-            if (random_int(1, 100) <= 15) {
-                // 解除ミス（ブルーの追加）: 解除し忘れて警戒がかかったままになり、
-                // 中にいる人の動きで少し遅れて侵入警報が上がる（誤操作として判明する）
-                schedule_op_alarm($pdo, (int)$prop['id'], 1, $now + scaled_sec(random_int(300, 1800), $spd));
-            } else {
-                // 朝に解除されても、その日の終了時刻に再び警戒開始する（日次サイクル）
-                $pdo->prepare("UPDATE properties SET sr = 'off' WHERE id = ?")->execute([$prop['id']]);
-                // 出勤時の解除操作に伴う誤操作（警戒開始と同じ20%）
-                if (random_int(1, 100) <= 20) {
-                    schedule_op_alarm($pdo, (int)$prop['id'], 1, $now + scaled_sec(random_int(20, 50), $spd));
-                }
+    // 朝の解除（物件ごとの解除時刻方式。ブルーの決定 2026-12-26）:
+    // 物件ごとに 7:00–9:30 から引いた解除時刻 disarm_next が来た物件から解除する。
+    // 1回の進行で処理するのは古い順に10件まで（長時間の停止明けに誤操作発報が
+    // 一斉に積まれるのを避ける。残りは次の進行で処理する）
+    $stmt = $pdo->prepare("SELECT * FROM properties WHERE shift_id = ? AND sr = 'armed' AND disarm_next IS NOT NULL AND disarm_next <= ? ORDER BY disarm_next LIMIT 10");
+    $stmt->execute([$shift['id'], $now]);
+    foreach ($stmt->fetchAll() as $prop) {
+        $nextDisarm = tomorrow_disarm_at((int)$prop['disarm_next']);
+        if (random_int(1, 100) <= 15) {
+            // 解除ミス（ブルーの追加）: 解除し忘れて警戒がかかったままになり、
+            // 中にいる人の動きで少し遅れて侵入警報が上がる（誤操作として判明する）
+            schedule_op_alarm($pdo, (int)$prop['id'], 1, $now + scaled_sec(random_int(300, 1800), $spd));
+            $pdo->prepare('UPDATE properties SET disarm_next = ? WHERE id = ?')->execute([$nextDisarm, $prop['id']]);
+        } else {
+            // 朝に解除されても、その日の終了時刻に再び警戒開始する（日次サイクル）
+            $pdo->prepare("UPDATE properties SET sr = 'off', disarm_next = ? WHERE id = ?")->execute([$nextDisarm, $prop['id']]);
+            // 出勤時の解除操作に伴う誤操作（警戒開始と同じ20%）
+            if (random_int(1, 100) <= 20) {
+                schedule_op_alarm($pdo, (int)$prop['id'], 1, $now + scaled_sec(random_int(20, 50), $spd));
             }
         }
     }
