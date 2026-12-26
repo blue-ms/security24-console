@@ -244,15 +244,17 @@ function schedule_unit_return(PDO $pdo, array $unit): void
 /* 通報後の緊急隊対応の予定を立てる（現場報告時の隊員通報、管制員の通報
    操作、端末の通報ボタンで呼ぶ）。通報後は到着を待って合流し、共同対応が
    終わるまで隊員は帰投しない（ブルーの指示 2026-12-26: 110に続き119も）。
-   予定は world_meta の pol_<案件ID> に「到着予定|対応終了予定|段階
-   （0=到着待ち 1=対応中）|隊の呼び名|対応の呼び名」で保持し、手順7.7が
-   進める。到着まで3〜8分、対応5〜15分（どちらも速度換算）。
+   予定は通報番号ごとに world_meta の pol_<案件ID>_<番号> に「到着予定|
+   対応終了予定|段階（0=到着待ち 1=対応中）|隊の呼び名|対応の呼び名」で
+   保持し、手順7.7が進める。110と119の両方が立てば2隊とも来て、両方の
+   対応が終わるまで帰投しない（ブルーの指示 2026-12-26）。到着まで
+   3〜8分、対応5〜15分（どちらも速度換算）。
    119の相手は火災警報なら消防隊、それ以外（倒れた人など）は救急隊 */
 function schedule_emergency_response(PDO $pdo, array $case, int $now, string $num): void
 {
-    $key = 'pol_' . (int)$case['id'];
+    $key = 'pol_' . (int)$case['id'] . '_' . $num;
     if (meta_get($pdo, $key, '')) {
-        return; // 既に予定済み（110と119の両方が立った場合は先勝ち）
+        return; // その番号は既に予定済み
     }
     if ($num === '119') {
         [$crew, $service] = (($case['type_label'] ?? '') === '火災警報') ? ['消防隊', '消防'] : ['救急隊', '救急'];
@@ -265,10 +267,12 @@ function schedule_emergency_response(PDO $pdo, array $case, int $now, string $nu
     meta_set($pdo, $key, $arrive . '|' . $done . '|0|' . $crew . '|' . $service);
 }
 
-/* その案件で緊急隊の対応がまだ終わっていないか */
+/* その案件で緊急隊の対応がまだ終わっていないか（どちらか1隊でも残れば継続中） */
 function emergency_pending(PDO $pdo, int $caseId): bool
 {
-    return (bool)meta_get($pdo, 'pol_' . $caseId, '');
+    return (bool)meta_get($pdo, 'pol_' . $caseId . '_110', '')
+        || (bool)meta_get($pdo, 'pol_' . $caseId . '_119', '')
+        || (bool)meta_get($pdo, 'pol_' . $caseId, ''); // v0.38.x の単一キー形式
 }
 
 /* 鍵の出納の予定を立てる（メッセージ確認が済んだ時点で呼ぶ）。

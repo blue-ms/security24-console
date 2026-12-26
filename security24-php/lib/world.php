@@ -1438,10 +1438,11 @@ function advance_step_7_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg
     $stmt = $pdo->query("SELECT k, v FROM world_meta WHERE k LIKE 'pol_%'");
     foreach ($stmt->fetchAll() as $row) {
         $suffix = substr((string)$row['k'], 4);
-        if (!ctype_digit($suffix)) {
+        // キーは pol_<案件ID>_<通報番号>（v0.38.x の pol_<案件ID> も読み続ける）
+        if (!preg_match('/^(\d+)(?:_(?:110|119))?$/', $suffix, $mm)) {
             continue;
         }
-        $c = get_case($pdo, (int)$suffix);
+        $c = get_case($pdo, (int)$mm[1]);
         if (!$c || (int)$c['shift_id'] !== (int)$shift['id']) {
             $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
             continue;
@@ -1465,7 +1466,8 @@ function advance_step_7_7(PDO $pdo, array $shift, int $now, int $spd, array $cfg
             $pdo->prepare('DELETE FROM world_meta WHERE k = ?')->execute([$row['k']]);
             if ($onScene) {
                 add_signal($pdo, $c, $uu['label'], $service . '対応が終了 ― ' . $uu['label']);
-                if (!empty($c['report_approved_at']) && $uu['status'] === 'reported') {
+                // もう1隊の対応が残っている間は帰投させない（両方終わってから）
+                if (!empty($c['report_approved_at']) && $uu['status'] === 'reported' && !emergency_pending($pdo, (int)$c['id'])) {
                     if ($uu['kind'] === 'npc') {
                         schedule_unit_return($pdo, $uu);
                     } elseif (($c['owner_kind'] ?? '') === 'npc' || $c['state'] === 'closed') {
