@@ -313,14 +313,6 @@ function renderAlarms() {
 }
 
 /* ================= 物件グリッド／ゾーン詳細 ================= */
-function propCases() {
-    var byProp = {};
-    (S.cases || []).forEach(function (c) {
-        if (!byProp[c.prop_name]) byProp[c.prop_name] = [];
-        byProp[c.prop_name].push(c);
-    });
-    return byProp;
-}
 function renderProps() {
     if (!S) return;
     var sel = $('area-filter');
